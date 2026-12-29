@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
 import { requireAdminAccess } from "@/lib/admin-route";
 import { toApiError } from "@/lib/api-error";
-import { getDb } from "@/lib/db";
-import { newPrices } from "@/lib/schema";
+import { deleteNewPrice } from "@/lib/new-prices-store";
 
 export async function DELETE(
   _request: Request,
@@ -25,7 +23,7 @@ export async function DELETE(
       );
     }
 
-    await getDb().delete(newPrices).where(eq(newPrices.id, id));
+    await deleteNewPrice(id);
     return NextResponse.json({ success: true });
   } catch (error) {
     return NextResponse.json(toApiError(error, "ADMIN_NEW_PRICES_DELETE_FAILED"), { status: 500 });

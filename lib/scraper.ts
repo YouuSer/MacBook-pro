@@ -1,5 +1,6 @@
 import type { Category, ProductLine } from "./product-catalog";
 import {
+  CATEGORIES,
   CATEGORY_DEFINITIONS,
   getProductLineFromTitle,
   normalizeAppleText,
@@ -173,6 +174,11 @@ async function scrapeCategory(category: Category, path: string): Promise<Categor
     const data = extractBootstrap(await res.text());
     const products = parseBootstrapTiles(category, data);
 
+    // Apple a toujours des Mac reconditionnés : une page vide est une panne, pas une rupture totale.
+    if (category === "mac" && products.length === 0) {
+      throw new Error("Apple returned no Mac offers");
+    }
+
     return { category, products, totalFound: data.tiles?.length ?? 0, error: null };
   } catch (error) {
     return {
@@ -184,13 +190,17 @@ async function scrapeCategory(category: Category, path: string): Promise<Categor
   }
 }
 
-export async function scrapeAppleRefurb(): Promise<{
+export async function scrapeAppleRefurb(
+  categories: readonly Category[] = CATEGORIES
+): Promise<{
   products: ScrapedProduct[];
   totalFound: number;
   failedCategories: Array<{ category: Category; error: string }>;
 }> {
   const results = await Promise.all(
-    CATEGORY_DEFINITIONS.map((definition) => scrapeCategory(definition.id, definition.path))
+    CATEGORY_DEFINITIONS.filter(({ id }) => categories.includes(id)).map(({ id, path }) =>
+      scrapeCategory(id, path)
+    )
   );
   const failedCategories = results.flatMap((result) =>
     result.error ? [{ category: result.category, error: result.error }] : []

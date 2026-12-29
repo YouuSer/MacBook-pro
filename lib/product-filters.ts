@@ -15,6 +15,7 @@ export interface ProductFilterValues {
   memories: string[];
   storages: string[];
   screenSizes: string[];
+  maxPrice: number | null;
 }
 
 export interface ProductFilterMatchable {
@@ -46,7 +47,19 @@ export function createEmptyProductFilters(): ProductFilterValues {
     memories: [],
     storages: [],
     screenSizes: [],
+    maxPrice: null,
   };
+}
+
+// Accepte « 2 500 € » comme « 2500 ». Une saisie vide ou invalide signifie « pas de limite ».
+export function parseMaxPrice(value: unknown): number | null {
+  const text = typeof value === "number" ? String(value) : typeof value === "string" ? value : "";
+  const amount = Number(text.replace(/[\s€]/g, "").replace(",", "."));
+  return Number.isFinite(amount) && amount > 0 ? amount : null;
+}
+
+export function isWithinBudget(price: number, maxPrice: number | null) {
+  return maxPrice === null || price <= maxPrice;
 }
 
 export function normalizeFilterTextValue(value: string): string {
@@ -126,6 +139,7 @@ export function normalizeProductFilters(
         .map((entry) => normalizeScreenSize(entry))
         .filter(Boolean)
     ),
+    maxPrice: parseMaxPrice(filters.maxPrice),
   };
 }
 

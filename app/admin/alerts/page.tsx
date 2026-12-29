@@ -37,7 +37,7 @@ export default async function AdminAlertsPage() {
             Admin
           </p>
           <h1 className="mt-2 text-3xl font-semibold text-[var(--fg)]">
-            Prix neufs, alertes et favoris
+            Alertes, prix neufs et favoris
           </h1>
           <p className="mt-3 max-w-2xl text-sm text-[var(--text-secondary)]">
             Gérez les prix neufs des revendeurs, les règles webhook, les favoris de configuration et
@@ -58,8 +58,8 @@ export default async function AdminAlertsPage() {
         </div>
       ) : authenticated ? (
         <div className="space-y-8">
-          <AdminNewPricesClient />
           <AdminAlertsClient />
+          <AdminNewPricesClient />
           <AdminFavoritesClient />
         </div>
       ) : (

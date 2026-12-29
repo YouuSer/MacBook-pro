@@ -1,6 +1,4 @@
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
-import { scrapeRuns } from "@/lib/schema";
 import { runScrapeJob } from "@/lib/scrape-job";
 import { toApiError } from "@/lib/api-error";
 import { hasAdminSession } from "@/lib/admin-auth";
@@ -39,19 +37,6 @@ async function scrape() {
     const result = await runScrapeJob();
     return NextResponse.json({ success: true, ...result });
   } catch (error) {
-    const apiError = toApiError(error, "SCRAPE_FAILED");
-
-    try {
-      const db = getDb();
-      await db.insert(scrapeRuns).values({
-        scrapedAt: new Date().toISOString(),
-        status: "error",
-        errorMessage: apiError.error,
-      });
-    } catch (logError) {
-      console.error("Failed to store scrape error", logError);
-    }
-
-    return NextResponse.json(apiError, { status: 500 });
+    return NextResponse.json(toApiError(error, "SCRAPE_FAILED"), { status: 500 });
   }
 }

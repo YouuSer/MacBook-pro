@@ -5,6 +5,7 @@ import {
   type FacetKey,
   type FacetOption,
 } from "@/lib/catalog-filters";
+import { parseMaxPrice } from "@/lib/product-filters";
 
 interface FilterSidebarProps {
   groups: Array<{ key: FacetKey; options: FacetOption[] }>;
@@ -14,6 +15,8 @@ interface FilterSidebarProps {
   onToggleFavoritesOnly: () => void;
   includeExpired: boolean;
   onToggleIncludeExpired: () => void;
+  maxPrice: number | null;
+  onMaxPriceChange: (maxPrice: number | null) => void;
   hasActiveFilters: boolean;
   onClearAll: () => void;
 }
@@ -34,6 +37,8 @@ export function FilterSidebar({
   onToggleFavoritesOnly,
   includeExpired,
   onToggleIncludeExpired,
+  maxPrice,
+  onMaxPriceChange,
   hasActiveFilters,
   onClearAll,
 }: FilterSidebarProps) {
@@ -70,6 +75,31 @@ export function FilterSidebar({
             onChange={onToggleFavoritesOnly}
             className="h-4 w-4 accent-[var(--accent-blue)]"
           />
+        </label>
+        <label className="flex items-center justify-between gap-3 rounded-xl px-3 py-1.5 text-sm">
+          <span>Budget maximum</span>
+          {/* Appliqué à la validation : filtrer à chaque chiffre viderait la grille pendant la saisie. */}
+          <span className="flex items-center gap-1.5">
+            <input
+              key={maxPrice ?? "none"}
+              type="text"
+              inputMode="numeric"
+              defaultValue={maxPrice ?? ""}
+              placeholder="Aucun"
+              onBlur={(event) => {
+                const next = parseMaxPrice(event.target.value);
+                event.target.value = String(next ?? "");
+                onMaxPriceChange(next);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.currentTarget.blur();
+                }
+              }}
+              className="h-8 w-20 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 text-right text-sm tabular-nums outline-none focus:border-[var(--accent-blue)]"
+            />
+            €
+          </span>
         </label>
       </div>
 

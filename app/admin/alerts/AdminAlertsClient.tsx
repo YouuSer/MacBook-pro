@@ -16,7 +16,9 @@ import {
   type Category,
   type ProductLine,
 } from "@/lib/product-catalog";
-import type { ProductFilterOptions } from "@/lib/product-filters";
+import { parseMaxPrice, type ProductFilterOptions } from "@/lib/product-filters";
+import { WATCHLIST } from "@/lib/watchlist";
+import { WatchlistAlert } from "./WatchlistAlert";
 
 interface AdminAlertsResponse {
   rules: AlertRule[];
@@ -114,6 +116,11 @@ function OptionPills({
   );
 }
 
+// Une valeur choisie reste visible même si aucun produit suivi ne la porte encore.
+function withSelected(options: string[], selected: string[]) {
+  return Array.from(new Set([...options, ...selected]));
+}
+
 function FilterGroup({
   label,
   options,
@@ -133,7 +140,7 @@ function FilterGroup({
         {label}
       </p>
       <OptionPills
-        options={options}
+        options={withSelected(options, selected)}
         selected={selected}
         onToggle={onToggle}
         renderLabel={renderLabel}
@@ -151,15 +158,16 @@ function ChipFilterGroup({
   selected: string[];
   onToggle: (value: string) => void;
 }) {
-  const standardOptions = options.filter((option) => !/\s+PRO$/i.test(option));
-  const proOptions = options.filter((option) => /\s+PRO$/i.test(option));
+  const allOptions = withSelected(options, selected);
+  const standardOptions = allOptions.filter((option) => !/\s+PRO$/i.test(option));
+  const proOptions = allOptions.filter((option) => /\s+PRO$/i.test(option));
 
   return (
     <div className="space-y-3">
       <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
         Puce
       </p>
-      {options.length === 0 ? (
+      {allOptions.length === 0 ? (
         <p className="text-sm text-[var(--text-tertiary)]">
           Aucune option détectée pour le moment.
         </p>
@@ -301,6 +309,25 @@ function AlertRuleEditor({
         </div>
       </div>
 
+      <label className="block max-w-xs">
+        <span className="mb-2 block text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+          Budget maximum (€)
+        </span>
+        <input
+          type="number"
+          min={1}
+          value={values.filters.maxPrice ?? ""}
+          onChange={(event) =>
+            onChange({
+              ...values,
+              filters: { ...values.filters, maxPrice: parseMaxPrice(event.target.value) },
+            })
+          }
+          className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--fg)] outline-none transition-colors focus:border-[var(--accent-blue)]"
+          placeholder="Sans limite"
+        />
+      </label>
+
       <div className="grid gap-4 lg:grid-cols-2">
         <FilterGroup
           label="Catégorie"
@@ -426,6 +453,7 @@ export function AdminAlertsClient() {
   const [draft, setDraft] = useState<AlertRuleValues>(getDefaultAlertRuleValues());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [savingRuleId, setSavingRuleId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [isLoggingOut, startLogoutTransition] = useTransition();
@@ -463,9 +491,11 @@ export function AdminAlertsClient() {
     void loadData();
   }, []);
 
-  async function createRule() {
+  // Renvoie la règle créée, ou null si l'enregistrement a échoué.
+  async function createRule(values: AlertRuleValues) {
     setCreating(true);
     setError(null);
+    setNotice(null);
 
     try {
       const response = await fetch("/api/admin/alerts", {
@@ -473,7 +503,7 @@ export function AdminAlertsClient() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(draft),
+        body: JSON.stringify(values),
       });
       const payload = (await response.json()) as
         | { rule?: AlertRule; error?: string }
@@ -483,14 +513,51 @@ export function AdminAlertsClient() {
         throw new Error(payload?.error ?? "Création impossible.");
       }
 
-      setDraft(getDefaultAlertRuleValues());
       await loadData();
+      return payload.rule;
     } catch (saveError) {
       const message =
         saveError instanceof Error ? saveError.message : "Création impossible.";
       setError(message);
+      return null;
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function createDraft() {
+    if (await createRule(draft)) {
+      setDraft(getDefaultAlertRuleValues());
+    }
+  }
+
+  async function testRule(ruleId: number) {
+    setCreating(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const response = await fetch(`/api/admin/alerts/${ruleId}/test`, { method: "POST" });
+      const payload = (await response.json()) as { error?: string };
+
+      if (!response.ok) {
+        throw new Error(payload.error ?? "Envoi impossible.");
+      }
+
+      setNotice("Message de test envoyé. Vérifiez qu'il est bien arrivé.");
+    } catch (testError) {
+      const detail = testError instanceof Error ? testError.message : "Envoi impossible.";
+      setError(`L'alerte est enregistrée, mais le test a échoué. ${detail}`);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function activateWatchlist(values: AlertRuleValues) {
+    const rule = await createRule(values);
+
+    if (rule) {
+      await testRule(rule.id);
     }
   }
 
@@ -574,6 +641,21 @@ export function AdminAlertsClient() {
         </div>
       )}
 
+      {notice && (
+        <p role="status" className="rounded-2xl border border-[var(--border)] px-4 py-3 text-sm text-[var(--fg)]">
+          {notice}
+        </p>
+      )}
+
+      {(!loading || rules.length > 0) && (
+        <WatchlistAlert
+          rule={rules.find((rule) => rule.name === WATCHLIST.name)}
+          busy={creating}
+          onActivate={activateWatchlist}
+          onTest={testRule}
+        />
+      )}
+
       <SectionCard
         title="Nouvelle règle"
         description="Les filtres laissés vides correspondent à tous les produits."
@@ -585,7 +667,7 @@ export function AdminAlertsClient() {
           submitLabel="Créer la règle"
           busy={creating}
           onChange={setDraft}
-          onSubmit={createRule}
+          onSubmit={createDraft}
         />
       </SectionCard>
 

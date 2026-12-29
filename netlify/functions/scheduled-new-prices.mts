@@ -1,7 +1,15 @@
 import type { Config } from "@netlify/functions";
 import { refreshAppleNewPrices } from "../../lib/new-prices-store";
+import { checkScanHealth } from "../../lib/scan-health";
 
 export default async function handler() {
+  // Le contrôle vit ici, hors du scan : un scan interrompu par Netlify ne peut pas se signaler.
+  try {
+    console.log("Scan health:", await checkScanHealth());
+  } catch (error) {
+    console.error("Scan health check failed:", error);
+  }
+
   try {
     const result = await refreshAppleNewPrices();
     console.log("New prices refreshed:", result);

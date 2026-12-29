@@ -8,7 +8,7 @@ import {
   type Category,
   type FilterKey,
 } from "./product-catalog";
-import { normalizeFilterTextValue, sortSpecValues } from "./product-filters";
+import { isWithinBudget, normalizeFilterTextValue, parseMaxPrice, sortSpecValues } from "./product-filters";
 import type { Product } from "./types";
 
 export type FacetKey = FilterKey | "priceMovements";
@@ -51,6 +51,7 @@ export interface CatalogFilterState {
   includeExpired: boolean;
   sort: SortOption;
   query: string;
+  maxPrice: number | null;
 }
 
 export interface FacetOption {
@@ -95,6 +96,7 @@ export function createDefaultFilterState(category: Category = "mac"): CatalogFil
     includeExpired: true,
     sort: "best-deal",
     query: "",
+    maxPrice: null,
   };
 }
 
@@ -206,10 +208,17 @@ export function matchesQuery(product: Product, query: string) {
 
 export function matchesFacets(
   product: Product,
-  state: Pick<CatalogFilterState, "facets" | "favoritesOnly"> & { query?: string },
+  state: Pick<CatalogFilterState, "facets" | "favoritesOnly"> & {
+    query?: string;
+    maxPrice?: number | null;
+  },
   ignore?: FacetKey
 ) {
   if (state.favoritesOnly && !product.isFavorite) {
+    return false;
+  }
+
+  if (!isWithinBudget(product.currentPrice, state.maxPrice ?? null)) {
     return false;
   }
 
@@ -295,6 +304,7 @@ export function serializeFilterState(state: CatalogFilterState): string {
   if (!state.includeExpired) params.set("expired", "0");
   if (state.sort !== "best-deal") params.set("sort", state.sort);
   if (state.query.trim()) params.set("q", state.query);
+  if (state.maxPrice !== null) params.set("max", String(state.maxPrice));
 
   return params.toString();
 }
@@ -314,6 +324,7 @@ export function parseFilterState(search: string): CatalogFilterState {
   state.favoritesOnly = params.get("fav") === "1";
   state.includeExpired = params.get("expired") !== "0";
   state.query = params.get("q") ?? "";
+  state.maxPrice = parseMaxPrice(params.get("max"));
 
   const sort = params.get("sort");
   if (SORT_OPTIONS.some((option) => option.value === sort)) {

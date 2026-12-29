@@ -15,6 +15,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import {
   buildAlertWebhookRequest,
   getAlertCandidateForScrapedProduct,
+  isBriefAbsence,
   parseAlertRuleRow,
   ruleMatchesAlertCandidate,
   type AlertCandidate,
@@ -31,7 +32,7 @@ import {
   toFavoriteProductMatch,
 } from "./favorites";
 import type { ScrapedProduct } from "./scraper";
-import { resolveCategory, resolveProductLine } from "./product-catalog";
+import { CATEGORIES, resolveCategory, resolveProductLine, type Category } from "./product-catalog";
 
 // Écritures envoyées par lots pour tenir dans la durée maximale d'une fonction Netlify.
 const WRITE_BATCH_SIZE = 200;
@@ -285,7 +286,10 @@ async function syncFavoriteConfigsAfterScrape(now: string) {
       })
       .where(eq(favoriteConfigs.id, favorite.id));
 
-    if (transition.event) {
+    const isFlicker =
+      transition.event?.eventType === "reappearance" && isBriefAbsence(favorite.lastMatchedAt, now);
+
+    if (transition.event && !isFlicker) {
       pendingEvents.push({
         candidate: transition.event,
         favoriteLabel: favorite.label,
@@ -331,12 +335,54 @@ function toAlertCandidate(product: ScrapedProduct, existingProduct: {
   });
 }
 
-export async function runScrapeJob() {
+// Un échec est enregistré lui aussi : sans trace en base, une panne passe inaperçue.
+export async function runScrapeJob(categories: readonly Category[] = CATEGORIES) {
+  try {
+    return await scanCategories(categories);
+  } catch (error) {
+    try {
+      await getDb().insert(scrapeRuns).values({
+        scrapedAt: new Date().toISOString(),
+        status: "error",
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+    } catch (logError) {
+      console.error("Failed to store scrape error", logError);
+    }
+
+    throw error;
+  }
+}
+
+async function hasWatchedOffers() {
+  const db = getDb();
+  const [rules, favorites] = await Promise.all([
+    db.select({ id: alertRules.id }).from(alertRules).where(eq(alertRules.enabled, true)).limit(1),
+    db.select({ id: favoriteConfigs.id }).from(favoriteConfigs).limit(1),
+  ]);
+  return rules.length > 0 || favorites.length > 0;
+}
+
+// Appelé toutes les 10 minutes : tout le catalogue à 0 et 30, les Mac seuls entre-temps, et
+// seulement si une alerte ou un favori attend une réponse.
+export function isFullScanSlot(date: Date) {
+  return date.getUTCMinutes() % 30 < 10;
+}
+
+export async function runScheduledScan(date = new Date()) {
+  if (isFullScanSlot(date)) {
+    return runScrapeJob();
+  }
+
+  return (await hasWatchedOffers()) ? runScrapeJob(["mac"]) : null;
+}
+
+async function scanCategories(categories: readonly Category[]) {
   const db = getDb();
   const now = new Date().toISOString();
   const alertCandidates: AlertCandidate[] = [];
 
-  const { products: scraped, totalFound, failedCategories } = await scrapeAppleRefurb();
+  const { products: scraped, totalFound, failedCategories } = await scrapeAppleRefurb(categories);
 
   // Get existing products to detect new ones
   const existing = await db.select().from(products);
@@ -379,6 +425,7 @@ export async function runScrapeJob() {
 
     if (
       alertCandidate &&
+      !(exists && isReappearing && isBriefAbsence(exists.lastSeen, now) && p.currentPrice >= exists.currentPrice) &&
       (alertCandidate.eventType !== "new_match" || knownCategories.has(p.category))
     ) {
       alertCandidates.push(alertCandidate);
@@ -436,14 +483,17 @@ export async function runScrapeJob() {
     }
   }
 
-  // Une catégorie en échec ne doit pas faire expirer ses offres : on prolonge
+  // Une catégorie en échec ou non scannée ne doit pas faire expirer ses offres : on prolonge
   // celles qui étaient disponibles au run précédent.
-  if (failedCategories.length > 0 && lastSuccessfulScrapedAt) {
-    const failed = new Set<string>(failedCategories.map((f) => f.category));
+  const unread = new Set<string>([
+    ...CATEGORIES.filter((category) => !categories.includes(category)),
+    ...failedCategories.map((f) => f.category),
+  ]);
+  if (unread.size > 0 && lastSuccessfulScrapedAt) {
     const stillAvailable = existing.filter(
       (row) =>
         row.lastSeen === lastSuccessfulScrapedAt &&
-        failed.has(resolveCategory(row.category, resolveProductLine(row.productLine, row.title) ?? ""))
+        unread.has(resolveCategory(row.category, resolveProductLine(row.productLine, row.title) ?? ""))
     );
 
     for (const row of stillAvailable) {
