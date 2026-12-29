@@ -1,4 +1,4 @@
-import { sqliteTable, text, real, integer } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, real, integer, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const products = sqliteTable("products", {
   partNumber: text("part_number").primaryKey(),
@@ -111,4 +111,18 @@ export const favoriteNotificationSettings = sqliteTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   }
+);
+
+export const newPrices = sqliteTable(
+  "new_prices",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    configKey: text("config_key").notNull(),
+    label: text("label").notNull(),
+    seller: text("seller").notNull(),
+    price: real("price").notNull(),
+    url: text("url"),
+    checkedAt: text("checked_at").notNull(),
+  },
+  (table) => [uniqueIndex("new_prices_config_seller_idx").on(table.configKey, table.seller)]
 );

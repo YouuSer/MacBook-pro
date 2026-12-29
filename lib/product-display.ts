@@ -71,6 +71,16 @@ export function formatPrice(value: number) {
   return `${value.toLocaleString("fr-FR", { maximumFractionDigits: 0 })} €`;
 }
 
+// Remise par rapport au meilleur prix neuf récent, sinon au prix neuf indiqué par Apple.
+export function getDiscount(product: Product, newPrice?: number) {
+  const reference = newPrice ?? product.originalPrice;
+  const discountPercent = Math.round(((reference - product.currentPrice) / reference) * 100);
+
+  return discountPercent >= 1
+    ? { reference, discountPercent }
+    : { reference: null, discountPercent: 0 };
+}
+
 export function formatShortDate(value: string) {
   return new Date(value).toLocaleDateString("fr-FR", {
     day: "numeric",
