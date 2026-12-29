@@ -96,6 +96,12 @@ export default async function Home() {
   const headerActions = (
     <div className="flex items-center gap-2">
       <Link
+        href="/mon-macbook-pro"
+        className="rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--accent-blue)] transition-colors hover:bg-[var(--accent-blue)]/10"
+      >
+        Mon MacBook Pro
+      </Link>
+      <Link
         href="/admin/alerts"
         className="rounded-full px-3 py-1.5 text-[13px] text-[var(--text-secondary)] transition-colors hover:text-[var(--fg)]"
       >
