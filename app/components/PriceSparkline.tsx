@@ -7,18 +7,19 @@ const WIDTH = 200;
 const HEIGHT = 28;
 
 export function PriceSparkline({ prices, muted = false }: PriceSparklineProps) {
-  if (prices.length < 2) {
-    // Garde la hauteur pour que les cartes d'une même rangée restent alignées.
-    return <div style={{ height: HEIGHT }} aria-hidden />;
-  }
-
   const min = Math.min(...prices);
   const max = Math.max(...prices);
-  const range = max - min || 1;
+  const range = max - min;
+
+  // Un prix qui n'a jamais bougé n'a rien à montrer.
+  if (prices.length < 2 || range === 0) {
+    return null;
+  }
+
   // Paliers de prix : chaque prix tient jusqu'au suivant, comme sur la page Apple.
   const step = WIDTH / prices.length;
   const points = prices.flatMap((price, index) => {
-    const y = max === min ? HEIGHT / 2 : 2 + ((max - price) / range) * (HEIGHT - 4);
+    const y = 2 + ((max - price) / range) * (HEIGHT - 4);
     return [`${index * step},${y}`, `${(index + 1) * step},${y}`];
   });
   const first = prices[0];

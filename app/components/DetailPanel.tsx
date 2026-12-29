@@ -2,9 +2,10 @@
 
 import { useEffect } from "react";
 import type { Product } from "@/lib/types";
-import { getDiscount } from "@/lib/product-display";
+import { formatPrice, getColorLabel, getDiscount } from "@/lib/product-display";
 import type { Verdict } from "@/lib/verdict";
 import { Badge } from "./Badge";
+import { ColorDot } from "./ColorSwatches";
 import { FavoriteDetailContent } from "./FavoriteDetailContent";
 import { PriceHistoryChart } from "./PriceHistoryChart";
 import { NewPriceList, VerdictNote } from "./VerdictNote";
@@ -16,6 +17,9 @@ export type DetailTarget =
 interface DetailPanelProps {
   target: DetailTarget | null;
   verdict?: Verdict | null;
+  // Coloris de la même configuration, celui affiché compris.
+  variants?: Product[];
+  onSelect?: (product: Product) => void;
   onClose: () => void;
 }
 
@@ -30,7 +34,7 @@ function formatDate(value: string) {
 
 // Panneau latéral unique : fiche produit (historique de prix, apparitions, lien Apple)
 // et, si la configuration est suivie, le détail du favori en dessous.
-export function DetailPanel({ target, verdict = null, onClose }: DetailPanelProps) {
+export function DetailPanel({ target, verdict = null, variants = [], onSelect, onClose }: DetailPanelProps) {
   const isOpen = target !== null;
   const product = target?.kind === "product" ? target.product : null;
   const favoriteId =
@@ -111,6 +115,38 @@ export function DetailPanel({ target, verdict = null, onClose }: DetailPanelProp
                     </div>
                   </div>
                 </section>
+
+                {variants.length > 1 && onSelect && (
+                  <section>
+                    <h4 className="mb-3 text-sm font-semibold">Coloris</h4>
+                    <div className="flex flex-wrap gap-2">
+                      {variants.map((variant) => {
+                        const isSelected = variant.partNumber === product.partNumber;
+                        return (
+                          <button
+                            key={variant.partNumber}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => onSelect(variant)}
+                            className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm transition-colors ${
+                              isSelected
+                                ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/10"
+                                : "border-[var(--border)] hover:border-[var(--border-hover)]"
+                            }`}
+                          >
+                            <ColorDot color={variant.color} />
+                            {variant.color ? getColorLabel(variant.color) : variant.partNumber}
+                            {variant.currentPrice !== product.currentPrice && (
+                              <span className="tabular-nums text-[var(--text-secondary)]">
+                                {formatPrice(variant.currentPrice)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
 
                 <dl className="grid grid-cols-3 gap-3 text-center">
                   <div className="rounded-2xl bg-[var(--surface-secondary)] px-3 py-3">

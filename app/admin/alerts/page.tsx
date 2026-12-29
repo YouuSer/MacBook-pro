@@ -2,7 +2,6 @@ import Link from "next/link";
 import { hasAdminSession, isAdminTokenConfigured } from "@/lib/admin-auth";
 import { AlertLoginForm } from "./AlertLoginForm";
 import { AdminAlertsClient } from "./AdminAlertsClient";
-import { AdminFavoritesClient } from "./AdminFavoritesClient";
 import { AdminNewPricesClient } from "./AdminNewPricesClient";
 
 export const dynamic = "force-dynamic";
@@ -37,11 +36,10 @@ export default async function AdminAlertsPage() {
             Admin
           </p>
           <h1 className="mt-2 text-3xl font-semibold text-[var(--fg)]">
-            Alertes, prix neufs et favoris
+            Alertes et prix neufs
           </h1>
           <p className="mt-3 max-w-2xl text-sm text-[var(--text-secondary)]">
-            Gérez les prix neufs des revendeurs, les règles webhook, les favoris de configuration et
-            leurs notifications dédiées.
+            Tout ce qui vous prévient, favoris compris, et les prix neufs des revendeurs.
           </p>
         </div>
       </div>
@@ -60,7 +58,6 @@ export default async function AdminAlertsPage() {
         <div className="space-y-8">
           <AdminAlertsClient />
           <AdminNewPricesClient />
-          <AdminFavoritesClient />
         </div>
       ) : (
         <AlertLoginForm />

@@ -11,11 +11,13 @@ import {
 } from "@/lib/product-display";
 import type { Product } from "@/lib/types";
 import type { Verdict } from "@/lib/verdict";
+import { ColorSwatches } from "./ColorSwatches";
 import { PriceSparkline } from "./PriceSparkline";
 import { VerdictNote } from "./VerdictNote";
 
 interface ProductCardProps {
-  product: Product;
+  // Coloris de la même configuration ; le premier est affiché.
+  offers: Product[];
   verdict?: Verdict | null;
   isTop?: boolean;
   isExpired?: boolean;
@@ -34,7 +36,7 @@ const STATUS_CLASSES: Record<NonNullable<ProductStatus>["kind"] | "top", string>
 };
 
 export function ProductCard({
-  product,
+  offers,
   verdict = null,
   isTop = false,
   isExpired = false,
@@ -43,6 +45,7 @@ export function ProductCard({
   favoriteBusy = false,
   onToggleFavorite,
 }: ProductCardProps) {
+  const product = offers[0];
   const status = getProductStatus(product, isExpired);
   const badge = !isExpired && isTop ? { kind: "top" as const, label: "Meilleure affaire" } : status;
   const { reference, discountPercent } = getDiscount(product, verdict?.newOffers[0]?.price);
@@ -109,7 +112,8 @@ export function ProductCard({
             shortTitle
           )}
         </h3>
-        <p className="text-[13px] text-[var(--text-secondary)]">{getSpecLine(product)}</p>
+        <p className="text-[13px] text-[var(--text-secondary)]">{getSpecLine(product, false)}</p>
+        <ColorSwatches offers={offers} />
       </div>
 
       <div className="flex flex-wrap items-baseline gap-x-2">
@@ -128,7 +132,7 @@ export function ProductCard({
 
       <div className="mt-auto flex flex-col gap-2">
         <PriceSparkline prices={product.priceSeries} muted={isExpired} />
-        <p className="text-xs text-[var(--text-secondary)]">{getProductFootnote(product, isExpired)}</p>
+        <p className="text-xs text-[var(--text-secondary)]">{getProductFootnote(product, isExpired, offers)}</p>
       </div>
     </article>
   );

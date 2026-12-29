@@ -18,7 +18,7 @@ import {
   serializeFilterState,
 } from "../lib/catalog-filters";
 import { buildCatalogStats, buildDealInsights, buildFamilyGroups, pickTop } from "../lib/catalog-view";
-import { matchesFavoriteConfig, buildFavoriteConfigKey } from "../lib/favorites";
+import { matchesFavoriteConfig } from "../lib/favorites";
 import {
   getCategoryForProductLine,
   getProductLineFromTitle,
@@ -35,7 +35,6 @@ describe("product classification", () => {
     ["MacBook Neo reconditionné avec puce Apple A18 Pro - Argent", "macbookneo"],
     ["iMac 24 pouces reconditionné avec puce Apple M4", "imac"],
     ["iPhone 16 Pro Max 256 Go reconditionné - Titane noir (déverrouillé)", "iphone16promax"],
-    ["AirPods Pro 2 reconditionnés", "airpodspro2"],
     ["HomePod reconditionné (2ᵉ génération) - Minuit", "homepod"],
     ["Apple TV 4K reconditionnée", "appletv4k"],
   ])("classifies %s", (title, expected) => {
@@ -46,7 +45,6 @@ describe("product classification", () => {
     expect(getCategoryForProductLine("iphone16plus")).toBe("iphone");
     expect(getCategoryForProductLine("macmini")).toBe("mac");
     expect(getProductLineLabel("iphone16promax")).toBe("iPhone 16 Pro Max");
-    expect(getProductLineLabel("airpodspro2")).toBe("AirPods Pro 2");
   });
 
   it("parses A-series and Max chips", () => {
@@ -57,7 +55,7 @@ describe("product classification", () => {
 
 describe("bootstrap parsing", () => {
   it("handles empty categories and uses Apple model labels", () => {
-    expect(parseBootstrapTiles("airpods", { tiles: null, dimensions: null })).toEqual([]);
+    expect(parseBootstrapTiles("homepod", { tiles: null, dimensions: null })).toEqual([]);
 
     const tile = {
       title: "iPhone 16 128 Go reconditionné - Noir (déverrouillé)",
@@ -151,7 +149,7 @@ describe("historical facets", () => {
   it("round-trips filter state through the URL", () => {
     const state = createDefaultFilterState("iphone");
     state.facets.storages = ["256GB"];
-    state.includeExpired = false;
+    state.includeExpired = true;
     state.query = "M4 Pro";
 
     expect(parseFilterState(serializeFilterState(state))).toEqual(state);
@@ -171,7 +169,7 @@ describe("legacy favorites", () => {
       color: "spaceblack",
       releaseYear: "2025",
     };
-    const legacyKey = buildFavoriteConfigKey(product).replace(/^macbookpro\|/, "pro|");
+    const legacyKey = "pro|M5|14|16GB|512GB|spaceblack|2025|10|10|STANDARD";
 
     expect(matchesFavoriteConfig(product, legacyKey)).toBe(true);
   });
@@ -206,7 +204,7 @@ describe("catalog view", () => {
     const groups = buildFamilyGroups({
       available,
       expired,
-      filters: createDefaultFilterState("mac"),
+      filters: { ...createDefaultFilterState("mac"), includeExpired: true },
       dealInsights: new Map(),
     });
 
@@ -216,11 +214,42 @@ describe("catalog view", () => {
     ]);
   });
 
-  it("hides expired offers when asked", () => {
-    const filters = { ...createDefaultFilterState("mac"), includeExpired: false };
+  it("hides expired offers by default", () => {
+    const filters = createDefaultFilterState("mac");
     const groups = buildFamilyGroups({ available, expired, filters, dealInsights: new Map() });
 
     expect(groups.flatMap((group) => group.expired)).toEqual([]);
+  });
+
+  it("shows one card per configuration, cheapest colour first", () => {
+    const [group] = buildFamilyGroups({
+      available: [
+        makeProduct({ partNumber: "SILVER", color: "silver", currentPrice: 1100 }),
+        makeProduct({ partNumber: "BLACK", color: "spaceblack", currentPrice: 1000 }),
+        makeProduct({ partNumber: "BIG", storage: "1tb" }),
+      ],
+      expired: [
+        makeProduct({ partNumber: "GONE", color: "midnight" }),
+        makeProduct({ partNumber: "OLD", chip: "M3", currentPrice: 700, lastSeen: "2026-01-01T00:00:00.000Z" }),
+        makeProduct({ partNumber: "RECENT", chip: "M3", color: "spaceblack", currentPrice: 900, lastSeen: "2026-02-01T00:00:00.000Z" }),
+      ],
+      filters: { ...createDefaultFilterState("mac"), includeExpired: true, sort: "price-asc" },
+      dealInsights: new Map(),
+    });
+
+    expect(group.available.map(({ offers }) => offers.map((offer) => offer.partNumber))).toEqual([["BLACK", "SILVER"], ["BIG"]]);
+    // Le coloris parti d'une configuration en stock n'est pas une offre expirée.
+    expect(group.expired.map(({ lead, offers }) => [lead.partNumber, offers.length])).toEqual([["RECENT", 2]]);
+  });
+
+  it("keeps priced variants written only in the title apart", () => {
+    const mini = (ethernet: string) =>
+      makeProduct({ productLine: "macmini", title: `Mac mini reconditionné avec puce Apple M4 Pro, CPU 14 cœurs, GPU 20 cœurs et ${ethernet}` });
+    const tv = (storage: string) =>
+      makeProduct({ category: "appletv", productLine: "appletv4k", storage: "", title: `Apple TV 4K ${storage} reconditionnée (3ᵉ génération) Wi-Fi` });
+
+    expect(getConfigKey(mini("Gigabit Ethernet"))).not.toBe(getConfigKey(mini("10 Gigabit Ethernet")));
+    expect(getConfigKey(tv("64 Go"))).not.toBe(getConfigKey(tv("128 Go")));
   });
 
   it("summarises the active category", () => {

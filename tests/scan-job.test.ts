@@ -3,11 +3,12 @@ import { generateSQLiteDrizzleJson, generateSQLiteMigration } from "drizzle-kit/
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { serializeAlertRuleValues } from "../lib/alerts";
+import { buildFavoriteConfigIdentity } from "../lib/favorites";
 import { getDb, inspectDbConfig } from "../lib/db";
-import { deleteNewPrice, loadNewPrices, saveNewPrice } from "../lib/new-prices-store";
+import { deleteNewPrice, loadFreshNewPrices, loadNewPrices, saveNewPrice } from "../lib/new-prices-store";
 import { checkScanHealth } from "../lib/scan-health";
 import * as schema from "../lib/schema";
-import { alertDeliveries, alertRules, newPriceHistory, products, scrapeRuns } from "../lib/schema";
+import { alertDeliveries, alertRules, favoriteConfigs, favoriteEvents, newPriceHistory, products, scrapeRuns } from "../lib/schema";
 import { runScheduledScan } from "../lib/scrape-job";
 import { buildWatchlistRule } from "../lib/watchlist";
 
@@ -162,6 +163,42 @@ describe("suivi de bout en bout", () => {
     expect(await checkScanHealth()).toBe("outage: delivered");
   });
 
+  it("prévient d'un favori par l'alerte active, sans répéter ce qu'elle a déjà dit", async () => {
+    const follow = async (partNumber: string) => {
+      const row = (await getDb().select().from(products)).find((product) => product.partNumber === partNumber)!;
+      const identity = buildFavoriteConfigIdentity({
+        ...row, productLine: row.productLine!, chip: row.chip ?? "", screenSize: row.screenSize ?? "", memory: row.memory ?? "",
+        storage: row.storage ?? "", color: row.color ?? "", releaseYear: row.releaseYear ?? "",
+      });
+      await getDb().insert(favoriteConfigs).values({
+        configKey: identity.configKey, label: identity.label, sourcePartNumber: partNumber, currentState: "unavailable",
+        createdAt: "2026-12-29T12:00:00.000Z", updatedAt: "2026-12-29T12:00:00.000Z",
+      });
+    };
+    const filler = tile("FILLER", "Mac mini reconditionné avec puce Apple M4", 599, { refurbClearModel: "macmini", tsMemorySize: "16gb", dimensionCapacity: "256gb" });
+    macTiles = [filler];
+    await at("12:30");
+    await at("13:30");
+    await follow("OTHER");
+    await follow("TARGET");
+    messages = [];
+
+    // TARGET correspond aussi à l'alerte : un seul message pour lui, un pour le favori OTHER.
+    macTiles = [filler, other, target];
+    await at("14:00");
+    expect(messages).toHaveLength(2);
+    expect(messages.filter((message) => message.includes("MacBook Air"))).toHaveLength(1);
+    expect(messages.filter((message) => message.includes("MacBook Pro"))).toHaveLength(1);
+
+    macTiles = [filler];
+    await at("14:30");
+    expect(messages).toHaveLength(2);
+    const events = await getDb().select().from(favoriteEvents);
+    expect(events.map((event) => [event.eventType, event.deliveryStatus]).sort()).toEqual([
+      ["expiration", null], ["expiration", null], ["reappearance", "success"], ["reappearance", null],
+    ].sort());
+  });
+
   it("garde une période par prix neuf et oublie une saisie supprimée", async () => {
     const save = (price: number, hour: string) =>
       saveNewPrice({ configKey: "k", label: "Mac", seller: "Apple", price, url: null, checkedAt: `2026-12-29T${hour}:00:00.000Z` });
@@ -173,6 +210,8 @@ describe("suivi de bout en bout", () => {
       [2739, "08", "11"],
       [2599, "14", "14"],
     ]);
+    vi.setSystemTime(new Date("2026-12-29T15:00:00.000Z"));
+    expect((await loadFreshNewPrices())[0].history?.map((entry) => entry.price)).toEqual([2739, 2599]);
     await deleteNewPrice((await loadNewPrices())[0].id);
     expect((await getDb().select().from(newPriceHistory)).map((row) => row.price)).toEqual([2739]);
   });

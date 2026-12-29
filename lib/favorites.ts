@@ -1,7 +1,4 @@
-import {
-  ALERT_CHANNEL_TYPES,
-  type AlertChannelType,
-} from "./alerts";
+import type { AlertChannelType } from "./alerts";
 import {
   normalizeAppleText,
   normalizeProductLine,
@@ -10,6 +7,7 @@ import {
   resolveProductLine,
   type ProductLine,
 } from "./product-catalog";
+import { formatCapacity } from "./product-display";
 import { normalizeFilterTextValue } from "./product-filters";
 
 const PRICE_EPSILON = 0.001;
@@ -36,6 +34,8 @@ export interface FavoriteConfigMatchable {
   storage: string;
   color: string;
   releaseYear: string;
+  cpuCores?: string;
+  gpuCores?: string;
 }
 
 export interface FavoriteProductMatch extends FavoriteConfigMatchable {
@@ -87,26 +87,27 @@ export interface FavoriteEventCandidate {
   imageUrl: string | null;
 }
 
-export interface FavoriteNotificationSettingsValues {
-  enabled: boolean;
-  channelType: AlertChannelType;
-  webhookUrl: string;
-  triggers: FavoriteEventType[];
-}
-
-export interface FavoriteNotificationSettingsRow
-  extends FavoriteNotificationSettingsValues {
-  id: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
 function normalizeFavoriteText(value: string) {
   return normalizeFilterTextValue(normalizeAppleText(value));
 }
 
-function normalizeColor(value: string) {
-  return normalizeAppleText(value).trim().toLowerCase();
+// Ce qu'Apple n'écrit que dans le titre et qui change pourtant le prix : modèle et support des
+// écrans, carte Ethernet des Mac de bureau, capacité des Apple TV.
+function getTitleVariant(productLine: string, title: string, storage: string) {
+  if (productLine === "display") {
+    return title.toLowerCase();
+  }
+
+  const ethernet = title.match(/(10 )?gigabit ethernet/i);
+  return [
+    ethernet ? (ethernet[1] ? "10GBE" : "1GBE") : "",
+    storage ? "" : (title.match(/\b\d+ [GT]o\b/i)?.[0].toUpperCase() ?? ""),
+  ].join("");
+}
+
+// « … - Noir sidéral » : le coloris termine toujours le titre, parfois suivi de « (déverrouillé) ».
+function removeColor(title: string, color: string) {
+  return color ? title.replace(/\s+-\s+[^-]+$/, "") : title;
 }
 
 function normalizeReleaseYear(value: string) {
@@ -119,27 +120,40 @@ export function hasNanoTexture(value: string) {
   return /nano-?textur/i.test(normalizeAppleText(value));
 }
 
+// Apple n'écrit pas la mémoire ni le stockage dans le titre des Mac : sans eux, deux favoris se confondent.
+function buildLabel(title: string, { memory, storage }: Pick<FavoriteConfigMatchable, "memory" | "storage">) {
+  const missing = [memory, storage]
+    .map((value) => formatCapacity(value))
+    .filter((value) => value && !title.toLowerCase().includes(value.toLowerCase()));
+  return [title, ...missing].join(", ");
+}
+
+// Identité d'une configuration, tous coloris confondus : elle sert aux cartes, au score et aux favoris.
 export function buildFavoriteConfigIdentity(
   product: FavoriteConfigMatchable
 ): FavoriteConfigIdentity {
   const normalizedTitle = normalizeAppleText(product.title);
-  const { cpuCores, gpuCores } = parseCoreCounts(normalizedTitle);
+  const parsedCores = parseCoreCounts(normalizedTitle);
+  const cpuCores = product.cpuCores || parsedCores.cpuCores;
+  const gpuCores = product.gpuCores || parsedCores.gpuCores;
+  const productLine = normalizeProductLine(product.productLine) ?? product.productLine;
   const configParts = [
-    normalizeProductLine(product.productLine) ?? product.productLine,
+    productLine,
     normalizeFavoriteText(product.chip),
     normalizeScreenSize(product.screenSize),
     normalizeFavoriteText(product.memory),
     normalizeFavoriteText(product.storage),
-    normalizeColor(product.color),
+    "",
     normalizeReleaseYear(product.releaseYear),
     cpuCores,
     gpuCores,
     hasNanoTexture(normalizedTitle) ? "NANO" : "STANDARD",
+    getTitleVariant(productLine, normalizedTitle, product.storage),
   ];
 
   return {
     configKey: configParts.join("|"),
-    label: normalizedTitle,
+    label: buildLabel(removeColor(normalizedTitle, product.color), product),
     cpuCores,
     gpuCores,
     hasNanoTexture: hasNanoTexture(normalizedTitle),
@@ -150,10 +164,14 @@ export function buildFavoriteConfigKey(product: FavoriteConfigMatchable) {
   return buildFavoriteConfigIdentity(product).configKey;
 }
 
-// Les clés créées avant le multi-catégories commencent par "air|" ou "pro|".
+// Les anciennes clés commencent parfois par "air|" ou "pro|" et précisent un coloris, désormais ignoré.
 export function normalizeFavoriteConfigKey(configKey: string) {
-  const [productLine, ...rest] = configKey.split("|");
-  return [normalizeProductLine(productLine) ?? productLine, ...rest].join("|");
+  const [productLine, chip, screenSize, memory, storage, , ...rest] = configKey.split("|");
+  const [releaseYear, cpuCores, gpuCores, glass, variant = ""] = rest;
+  return [
+    normalizeProductLine(productLine) ?? productLine,
+    chip, screenSize, memory, storage, "", releaseYear, cpuCores, gpuCores, glass, variant,
+  ].join("|");
 }
 
 export function matchesFavoriteConfig(
@@ -211,188 +229,6 @@ export function getFavoriteStateLabel(state: FavoriteState) {
   return state === "available" ? "Disponible" : "Expiré";
 }
 
-export function getDefaultFavoriteNotificationSettings(): FavoriteNotificationSettingsValues {
-  return {
-    enabled: false,
-    channelType: "discord",
-    webhookUrl: "",
-    triggers: [...FAVORITE_EVENT_TYPES],
-  };
-}
-
-function isFavoriteEventType(value: string): value is FavoriteEventType {
-  return FAVORITE_EVENT_TYPES.includes(value as FavoriteEventType);
-}
-
-function isAlertChannelType(value: string): value is AlertChannelType {
-  return ALERT_CHANNEL_TYPES.includes(value as AlertChannelType);
-}
-
-function normalizeEnabled(value: unknown) {
-  if (typeof value === "boolean") {
-    return value;
-  }
-
-  if (typeof value === "string") {
-    if (value === "true") return true;
-    if (value === "false") return false;
-  }
-
-  return false;
-}
-
-function normalizeChannelType(value: unknown): AlertChannelType {
-  if (typeof value !== "string" || !isAlertChannelType(value)) {
-    throw new Error("Le canal doit être Discord ou Slack.");
-  }
-
-  return value;
-}
-
-function normalizeTriggers(value: unknown): FavoriteEventType[] {
-  if (!Array.isArray(value)) {
-    throw new Error("Sélectionnez au moins un déclencheur.");
-  }
-
-  const triggers = Array.from(
-    new Set(
-      value
-        .filter((entry): entry is string => typeof entry === "string")
-        .filter((entry): entry is FavoriteEventType => isFavoriteEventType(entry))
-    )
-  );
-
-  if (triggers.length === 0) {
-    throw new Error("Sélectionnez au moins un déclencheur.");
-  }
-
-  return triggers;
-}
-
-function normalizeWebhookUrl(value: unknown, enabled: boolean): string {
-  if (!enabled) {
-    if (typeof value !== "string") {
-      return "";
-    }
-
-    return value.trim();
-  }
-
-  if (typeof value !== "string") {
-    throw new Error("L'URL du webhook est requise.");
-  }
-
-  const normalized = value.trim();
-
-  if (!normalized) {
-    throw new Error("L'URL du webhook est requise.");
-  }
-
-  let parsed: URL;
-
-  try {
-    parsed = new URL(normalized);
-  } catch {
-    throw new Error("L'URL du webhook est invalide.");
-  }
-
-  if (parsed.protocol !== "https:") {
-    throw new Error("Le webhook doit utiliser HTTPS.");
-  }
-
-  return parsed.toString();
-}
-
-function safeParseTriggers(value: string): FavoriteEventType[] {
-  try {
-    const parsed = JSON.parse(value);
-
-    if (!Array.isArray(parsed)) {
-      return [...FAVORITE_EVENT_TYPES];
-    }
-
-    const triggers = parsed.filter(
-      (entry): entry is FavoriteEventType =>
-        typeof entry === "string" && isFavoriteEventType(entry)
-    );
-
-    return triggers.length > 0 ? triggers : [...FAVORITE_EVENT_TYPES];
-  } catch {
-    return [...FAVORITE_EVENT_TYPES];
-  }
-}
-
-export function parseFavoriteNotificationSettingsInput(
-  value: unknown
-): FavoriteNotificationSettingsValues {
-  if (!value || typeof value !== "object") {
-    throw new Error("Corps de requête invalide.");
-  }
-
-  const payload = value as Record<string, unknown>;
-  const enabled = normalizeEnabled(payload.enabled);
-
-  return {
-    enabled,
-    channelType: normalizeChannelType(payload.channelType),
-    webhookUrl: normalizeWebhookUrl(payload.webhookUrl, enabled),
-    triggers: normalizeTriggers(payload.triggers),
-  };
-}
-
-export function parseFavoriteNotificationSettingsRow(
-  value:
-    | {
-        id: number;
-        enabled: boolean;
-        channelType: string;
-        webhookUrl: string;
-        triggersJson: string;
-        createdAt: string;
-        updatedAt: string;
-      }
-    | null
-    | undefined
-): FavoriteNotificationSettingsRow {
-  const defaults = getDefaultFavoriteNotificationSettings();
-
-  if (!value) {
-    return {
-      id: 0,
-      ...defaults,
-      createdAt: "",
-      updatedAt: "",
-    };
-  }
-
-  return {
-    id: value.id,
-    enabled: value.enabled,
-    channelType: isAlertChannelType(value.channelType)
-      ? value.channelType
-      : defaults.channelType,
-    webhookUrl: value.webhookUrl,
-    triggers: safeParseTriggers(value.triggersJson),
-    createdAt: value.createdAt,
-    updatedAt: value.updatedAt,
-  };
-}
-
-export function serializeFavoriteNotificationSettings(
-  values: FavoriteNotificationSettingsValues,
-  now: string,
-  createdAt?: string
-) {
-  return {
-    enabled: values.enabled,
-    channelType: values.channelType,
-    webhookUrl: values.webhookUrl,
-    triggersJson: JSON.stringify(values.triggers),
-    createdAt: createdAt ?? now,
-    updatedAt: now,
-  };
-}
-
 export function getFavoriteEventLabel(eventType: FavoriteEventType) {
   if (eventType === "reappearance") {
     return "Réapparition";
@@ -439,7 +275,7 @@ function getFavoriteEventSummary(
 }
 
 export function buildFavoriteWebhookRequest(
-  settings: Pick<FavoriteNotificationSettingsValues, "channelType">,
+  channelType: AlertChannelType,
   favoriteLabel: string,
   candidate: FavoriteEventCandidate
 ) {
@@ -454,7 +290,7 @@ export function buildFavoriteWebhookRequest(
         ? "Un favori n'est plus visible sur Apple Refurb."
         : "Le meilleur prix d'un favori a baissé.";
 
-  if (settings.channelType === "slack") {
+  if (channelType === "slack") {
     return {
       headers: {
         "Content-Type": "application/json",
@@ -560,6 +396,32 @@ export function buildFavoriteWebhookRequest(
       ],
     }),
   };
+}
+
+export interface FavoriteRecipient {
+  webhookUrl: string;
+  channelType: AlertChannelType;
+}
+
+// Un favori prévient là où les alertes actives écrivent déjà, une fois par adresse. Une adresse
+// qui vient de recevoir la même offre par une alerte est écartée. Une disparition reste au journal.
+export function getFavoriteRecipients(args: {
+  eventType: FavoriteEventType;
+  partNumbers: string[];
+  rules: FavoriteRecipient[];
+  alreadySent: Array<{ webhookUrl: string; partNumber: string }>;
+}): FavoriteRecipient[] {
+  if (args.eventType === "expiration") {
+    return [];
+  }
+
+  const byUrl = new Map(args.rules.map((rule) => [rule.webhookUrl, rule]));
+  return Array.from(byUrl.values()).filter(
+    ({ webhookUrl }) =>
+      !args.alreadySent.some(
+        (sent) => sent.webhookUrl === webhookUrl && args.partNumbers.includes(sent.partNumber)
+      )
+  );
 }
 
 export function getFavoriteEventCandidate(args: {

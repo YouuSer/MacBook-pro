@@ -1,6 +1,7 @@
 import type { NewPrice } from "@/lib/new-prices";
-import { formatPrice, formatShortDate } from "@/lib/product-display";
+import { describeNewPriceTrend, formatPrice, formatShortDate } from "@/lib/product-display";
 import type { Verdict, VerdictKind } from "@/lib/verdict";
+import { PriceSparkline } from "./PriceSparkline";
 
 const VERDICT_CLASSES: Record<VerdictKind, string> = {
   good: "bg-[var(--badge-new-bg)] text-[var(--badge-new-fg)]",
@@ -36,21 +37,27 @@ export function VerdictNote({ verdict, showPrices = true }: { verdict: Verdict; 
 }
 
 function OfferRow({ offer, prefix }: { offer: NewPrice; prefix?: string }) {
+  const trend = describeNewPriceTrend(offer.history);
+
   return (
-    <li className="flex items-baseline justify-between gap-4 py-2.5 text-sm">
-      <span className="min-w-0">
-        {offer.url ? (
-          <a href={offer.url} target="_blank" rel="noopener noreferrer" className="text-[var(--accent-blue)] hover:underline">
-            {offer.seller}
-          </a>
-        ) : (
-          offer.seller
-        )}
-        <span className="block text-xs text-[var(--text-secondary)]">
-          {prefix && `${prefix} · `}relevé le {formatShortDate(offer.checkedAt)}
+    <li className="py-2.5 text-sm">
+      <div className="flex items-baseline justify-between gap-4">
+        <span className="min-w-0">
+          {offer.url ? (
+            <a href={offer.url} target="_blank" rel="noopener noreferrer" className="text-[var(--accent-blue)] hover:underline">
+              {offer.seller}
+            </a>
+          ) : (
+            offer.seller
+          )}
+          <span className="block text-xs text-[var(--text-secondary)]">
+            {prefix && `${prefix} · `}relevé le {formatShortDate(offer.checkedAt)}
+          </span>
         </span>
-      </span>
-      <span className="shrink-0 font-semibold tabular-nums">{formatPrice(offer.price)}</span>
+        <span className="shrink-0 font-semibold tabular-nums">{formatPrice(offer.price)}</span>
+      </div>
+      {trend && <p className="mt-1 text-xs text-[var(--text-secondary)]">{trend}</p>}
+      <PriceSparkline prices={offer.history?.map((entry) => entry.price) ?? []} />
     </li>
   );
 }
