@@ -1,4 +1,4 @@
-import { sqliteTable, text, real, integer, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, real, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const products = sqliteTable("products", {
   partNumber: text("part_number").primaryKey(),
@@ -125,4 +125,18 @@ export const newPrices = sqliteTable(
     checkedAt: text("checked_at").notNull(),
   },
   (table) => [uniqueIndex("new_prices_config_seller_idx").on(table.configKey, table.seller)]
+);
+
+// Une ligne par période à prix constant, comme price_history pour le reconditionné.
+export const newPriceHistory = sqliteTable(
+  "new_price_history",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    configKey: text("config_key").notNull(),
+    seller: text("seller").notNull(),
+    price: real("price").notNull(),
+    firstSeenAt: text("first_seen_at").notNull(),
+    lastSeenAt: text("last_seen_at").notNull(),
+  },
+  (table) => [index("new_price_history_config_seller_idx").on(table.configKey, table.seller, table.lastSeenAt)]
 );

@@ -6,6 +6,7 @@ import { getDb, inspectDbConfig } from "@/lib/db";
 import type { NewPrice } from "@/lib/new-prices";
 import { loadFreshNewPrices } from "@/lib/new-prices-store";
 import { buildFavoriteConfigsView, buildProducts } from "@/lib/product-view";
+import { isScanStale } from "@/lib/scan-health";
 import { favoriteConfigs, priceHistory, products, scrapeRuns } from "@/lib/schema";
 import type { FavoriteConfig, Product } from "@/lib/types";
 import { ProductGrid } from "./components/ProductGrid";
@@ -107,8 +108,15 @@ export default async function Home() {
   const showCatalog =
     !loadError && (availableProducts.length > 0 || unavailableProducts.length > 0);
 
+  const isStale = isScanStale(lastScrapedAt, new Date().getTime());
+
   return (
     <>
+      {isStale && lastScrapedAt && (
+        <p role="status" className="bg-[var(--badge-top-bg)] px-4 py-2.5 text-center text-sm font-medium text-[var(--badge-top-fg)]">
+          Suivi en panne : ces offres datent du {formatParisDateTime(lastScrapedAt)}. Vérifie sur le site d&apos;Apple.
+        </p>
+      )}
       {showCatalog ? (
         <ProductGrid
           products={availableProducts}

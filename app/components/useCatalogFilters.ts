@@ -56,11 +56,13 @@ export function useCatalogFilters() {
       facets: createEmptyFacets(),
       favoritesOnly: false,
       query: "",
+      maxPrice: null,
     }));
   }, []);
 
   const hasActiveFilters =
     filters.favoritesOnly ||
+    filters.maxPrice !== null ||
     filters.query.trim() !== "" ||
     getFacetKeysForCategory(filters.category).some((key) => filters.facets[key].length > 0);
 

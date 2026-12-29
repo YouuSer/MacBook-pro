@@ -1,6 +1,7 @@
 import { getProductLineLabel, type ProductLine } from "./product-catalog";
 import {
   createEmptyProductFilters,
+  isWithinBudget,
   matchesProductFilters,
   normalizeProductFilters,
   type ProductFilterMatchable,
@@ -275,6 +276,13 @@ export function isReappearingProduct(
   return lastSeen < lastSuccessfulScrapedAt;
 }
 
+// Une offre peut disparaître de la page Apple le temps d'un scan : ce n'est pas un retour en stock.
+const BRIEF_ABSENCE_MS = 45 * 60 * 1000;
+
+export function isBriefAbsence(lastSeen: string | null | undefined, now: string) {
+  return Boolean(lastSeen) && Date.parse(now) - Date.parse(lastSeen!) < BRIEF_ABSENCE_MS;
+}
+
 export function getAlertCandidateForScrapedProduct(args: {
   existingProduct?: ExistingTrackedProductSnapshot | null;
   scrapedProduct: ScrapedAlertProductSnapshot;
@@ -335,7 +343,10 @@ export function ruleMatchesAlertCandidate(
     return false;
   }
 
-  return matchesProductFilters(candidate, rule.filters);
+  return (
+    isWithinBudget(candidate.currentPrice, rule.filters.maxPrice) &&
+    matchesProductFilters(candidate, rule.filters)
+  );
 }
 
 function formatPrice(value: number) {
@@ -352,10 +363,10 @@ function getDiscordColor(eventType: AlertTrigger) {
 
 function getAlertDescription(rule: Pick<AlertRule, "name">, candidate: AlertCandidate) {
   if (candidate.eventType === "new_match") {
-    return `La règle "${rule.name}" a trouvé un nouveau MacBook correspondant.`;
+    return `La règle "${rule.name}" a trouvé une offre correspondante.`;
   }
 
-  return `La règle "${rule.name}" a détecté une baisse de prix sur un MacBook surveillé.`;
+  return `La règle "${rule.name}" a détecté une baisse de prix sur une offre surveillée.`;
 }
 
 export function buildAlertWebhookRequest(
@@ -472,6 +483,17 @@ export function buildAlertWebhookRequest(
         },
       ],
     }),
+  };
+}
+
+// Message simple, sans offre : test du webhook, panne ou reprise du suivi.
+export function buildNoticeWebhookRequest(
+  channelType: AlertChannelType,
+  text: string
+): AlertWebhookRequest {
+  return {
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(channelType === "slack" ? { text } : { content: text }),
   };
 }
 

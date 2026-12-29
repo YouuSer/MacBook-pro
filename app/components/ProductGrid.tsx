@@ -20,7 +20,7 @@ import {
   pickTop,
 } from "@/lib/catalog-view";
 import { getCategoryDefinition, type Category } from "@/lib/product-catalog";
-import { getColorLabel } from "@/lib/product-display";
+import { formatPrice, getColorLabel } from "@/lib/product-display";
 import type { NewPrice } from "@/lib/new-prices";
 import type { FavoriteConfig, Product } from "@/lib/types";
 import { getVerdict, isDiscouraged } from "@/lib/verdict";
@@ -197,14 +197,25 @@ export function ProductGrid({
       ),
     );
 
-    return getFacetKeysForCategory(filters.category).flatMap((key) =>
+    const facetTags = getFacetKeysForCategory(filters.category).flatMap((key) =>
       filters.facets[key].map((value) => ({
         key: `${key}:${value}`,
         label: labelsByValue.get(`${key}:${value}`) ?? value,
         onRemove: () => toggleFacet(key, value),
       })),
     );
-  }, [facetGroups, filters, toggleFacet]);
+
+    return filters.maxPrice === null
+      ? facetTags
+      : [
+          {
+            key: "max",
+            label: `Jusqu'à ${formatPrice(filters.maxPrice)}`,
+            onRemove: () => updateFilters({ maxPrice: null }),
+          },
+          ...facetTags,
+        ];
+  }, [facetGroups, filters, toggleFacet, updateFilters]);
 
   async function refreshAfterFavoriteAction() {
     startRefreshTransition(() => {
@@ -292,6 +303,8 @@ export function ProductGrid({
       onToggleIncludeExpired={() =>
         updateFilters({ includeExpired: !filters.includeExpired })
       }
+      maxPrice={filters.maxPrice}
+      onMaxPriceChange={(maxPrice) => updateFilters({ maxPrice })}
       hasActiveFilters={hasActiveFilters}
       onClearAll={clearAll}
     />
