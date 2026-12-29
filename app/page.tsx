@@ -94,7 +94,7 @@ export default async function Home() {
       >
         Alertes
       </Link>
-      <ScrapeButton />
+      {canManageFavorites && <ScrapeButton />}
       <ThemeToggle />
     </div>
   );

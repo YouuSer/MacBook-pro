@@ -31,7 +31,7 @@ export function ScrapeButton() {
 
     try {
       const response = await fetch("/api/scrape", {
-        method: "GET",
+        method: "POST",
         cache: "no-store",
       });
       const payload = (await response.json()) as

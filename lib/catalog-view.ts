@@ -37,12 +37,6 @@ export function sortProducts(
           (dealInsights.get(b.partNumber)?.dealScore ?? 0) -
           (dealInsights.get(a.partNumber)?.dealScore ?? 0)
       );
-    case "dev-fit":
-      return result.sort(
-        (a, b) =>
-          (dealInsights.get(b.partNumber)?.devFitScore ?? -1) -
-          (dealInsights.get(a.partNumber)?.devFitScore ?? -1)
-      );
     case "discount":
       return result.sort((a, b) => b.savingsPercent - a.savingsPercent);
     case "price-asc":

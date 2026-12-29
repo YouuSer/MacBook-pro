@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   buildDealContext,
-  getChipScore,
+  getConfigKey,
   getDealInsights,
-  getDevFitScore,
   NOTABLE_DEAL_SCORE,
 } from "../lib/deal-score";
 import {
@@ -26,6 +25,7 @@ import {
   getProductLineLabel,
   parseChip,
 } from "../lib/product-catalog";
+import { hasValidCronSecret } from "../lib/scrape-auth";
 import { parseBootstrapTiles } from "../lib/scraper";
 import type { AppleRefurbTile, Product } from "../lib/types";
 
@@ -298,26 +298,44 @@ describe("deal score", () => {
     expect(insights.reasons).toContain("la moins chère des 2 configs équivalentes");
   });
 
+  it("barely moves on a tiny price drop but rewards a real one", () => {
+    const score = (currentPrice: number) => {
+      const product = makeProduct({ partNumber: "P", currentPrice, priceSeries: [2000, 2000, currentPrice] });
+      return getDealInsights(product, buildDealContext([product], [product])).dealScore;
+    };
+
+    expect(score(1980)).toBeLessThan(NOTABLE_DEAL_SCORE);
+    expect(score(1800)).toBeGreaterThan(NOTABLE_DEAL_SCORE);
+    expect(score(2200)).toBeLessThan(score(2000));
+  });
+
+  it("ignores rarity and treats an unknown new price as neutral", () => {
+    const usual = makeProduct({ partNumber: "U", currentPrice: 2000, originalPrice: 2353, savingsPercent: 15, priceSeries: [2000], appearanceCount: 30 });
+    const rare = { ...usual, partNumber: "R", appearanceCount: 1 };
+    const unknown = { ...usual, partNumber: "N", originalPrice: 2000, savingsPercent: 0 };
+    const score = (product: Product) => getDealInsights(product, buildDealContext([product], [product])).dealScore;
+
+    expect(score(rare)).toBe(score(usual));
+    expect(score(unknown)).toBe(score(usual));
+    expect(score(usual)).toBeLessThan(NOTABLE_DEAL_SCORE);
+  });
+
+  it("compares colours together but not nano-texture, core counts or display models", () => {
+    const base = makeProduct({ title: "MacBook Pro", chip: "M5 Pro", cpuCores: "15", gpuCores: "16" });
+    const display = makeProduct({ productLine: "display", title: "Studio Display, verre standard" });
+
+    expect(getConfigKey({ ...base, color: "silver" })).toBe(getConfigKey({ ...base, color: "spaceblack" }));
+    expect(getConfigKey({ ...base, title: "MacBook Pro, écran nano-texturé" })).not.toBe(getConfigKey(base));
+    expect(getConfigKey({ ...base, cpuCores: "18", gpuCores: "20" })).not.toBe(getConfigKey(base));
+    expect(getConfigKey({ ...display, title: "Studio Display XDR, verre standard" })).not.toBe(getConfigKey(display));
+  });
+
   it("only promotes a family top pick above the notable threshold", () => {
     const flat = makeProduct({ partNumber: "F", priceSeries: [1000, 1000], appearanceCount: 10, savingsPercent: 5 });
     const insights = buildDealInsights([flat], [flat]);
 
     expect(insights.get("F")!.dealScore).toBeLessThan(NOTABLE_DEAL_SCORE);
     expect(pickTop([flat], insights)).toBeNull();
-  });
-
-  it("scores chips generically, including Max and A-series", () => {
-    expect(getChipScore("M4 Max")).toBeGreaterThan(getChipScore("M4 Pro"));
-    expect(getChipScore("M4 Pro")).toBeGreaterThan(getChipScore("M4"));
-    expect(getChipScore("M3 Ultra")).toBeGreaterThan(getChipScore("M3 Max"));
-    expect(getChipScore("A18 Pro")).toBe(30);
-  });
-
-  it("computes a dev profile for Macs only", () => {
-    expect(getDevFitScore(makeProduct({ chip: "M4 Max", memory: "48gb" }))!).toBeGreaterThan(
-      getDevFitScore(makeProduct({ chip: "M4", memory: "16gb" }))!
-    );
-    expect(getDevFitScore(makeProduct({ category: "iphone", productLine: "iphone16pro" }))).toBeNull();
   });
 });
 
@@ -340,5 +358,15 @@ describe("alert category filter", () => {
         { ...base, productLine: "macbookair" },
       ]).categories
     ).toEqual(["mac", "homepod"]);
+  });
+});
+
+describe("scrape authorization", () => {
+  it("accepts only the exact bearer secret and fails closed", () => {
+    expect(hasValidCronSecret("Bearer s3cret", "s3cret")).toBe(true);
+    expect(hasValidCronSecret("Bearer nope", "s3cret")).toBe(false);
+    expect(hasValidCronSecret(null, "s3cret")).toBe(false);
+    expect(hasValidCronSecret("Bearer ", "")).toBe(false);
+    expect(hasValidCronSecret("Bearer undefined", undefined)).toBe(false);
   });
 });
