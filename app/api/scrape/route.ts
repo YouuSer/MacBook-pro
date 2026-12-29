@@ -3,21 +3,38 @@ import { getDb } from "@/lib/db";
 import { scrapeRuns } from "@/lib/schema";
 import { runScrapeJob } from "@/lib/scrape-job";
 import { toApiError } from "@/lib/api-error";
+import { hasAdminSession } from "@/lib/admin-auth";
+import { hasValidCronSecret } from "@/lib/scrape-auth";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
-  // Optional cron authentication: a missing header should not block manual bootstrap.
-  if (process.env.CRON_SECRET) {
-    const authHeader = request.headers.get("authorization");
-    if (authHeader && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-      return NextResponse.json(
-        { error: "Unauthorized", code: "UNAUTHORIZED" },
-        { status: 401 }
-      );
-    }
-  }
+function isDevelopment() {
+  return process.env.NODE_ENV === "development";
+}
 
+function unauthorized() {
+  return NextResponse.json(
+    { error: "Unauthorized", code: "UNAUTHORIZED" },
+    { status: 401 }
+  );
+}
+
+// Cron externe : secret obligatoire. Le cookie admin n'est pas accepté en GET, car un simple
+// lien suffirait alors à déclencher un scan.
+export async function GET(request: Request) {
+  const allowed =
+    isDevelopment() ||
+    hasValidCronSecret(request.headers.get("authorization"), process.env.CRON_SECRET);
+
+  return allowed ? scrape() : unauthorized();
+}
+
+// Bouton du site : réservé à la session admin.
+export async function POST() {
+  return isDevelopment() || (await hasAdminSession()) ? scrape() : unauthorized();
+}
+
+async function scrape() {
   try {
     const result = await runScrapeJob();
     return NextResponse.json({ success: true, ...result });
