@@ -2,6 +2,7 @@
 
 import {
   formatPrice,
+  getDiscount,
   getProductFootnote,
   getProductStatus,
   getShortTitle,
@@ -9,10 +10,13 @@ import {
   type ProductStatus,
 } from "@/lib/product-display";
 import type { Product } from "@/lib/types";
+import type { Verdict } from "@/lib/verdict";
 import { PriceSparkline } from "./PriceSparkline";
+import { VerdictNote } from "./VerdictNote";
 
 interface ProductCardProps {
   product: Product;
+  verdict?: Verdict | null;
   isTop?: boolean;
   isExpired?: boolean;
   onOpen?: (product: Product) => void;
@@ -31,6 +35,7 @@ const STATUS_CLASSES: Record<NonNullable<ProductStatus>["kind"] | "top", string>
 
 export function ProductCard({
   product,
+  verdict = null,
   isTop = false,
   isExpired = false,
   onOpen,
@@ -40,8 +45,7 @@ export function ProductCard({
 }: ProductCardProps) {
   const status = getProductStatus(product, isExpired);
   const badge = !isExpired && isTop ? { kind: "top" as const, label: "Meilleure affaire" } : status;
-  const discountPercent = Math.round(product.savingsPercent);
-  const hasDiscount = discountPercent >= 1 && product.currentPrice < product.originalPrice;
+  const { reference, discountPercent } = getDiscount(product, verdict?.newOffers[0]?.price);
   const shortTitle = getShortTitle(product);
 
   return (
@@ -110,15 +114,17 @@ export function ProductCard({
 
       <div className="flex flex-wrap items-baseline gap-x-2">
         <span className="text-xl font-semibold tabular-nums">{formatPrice(product.currentPrice)}</span>
-        {hasDiscount && (
+        {reference !== null && (
           <>
             <span className="text-[13px] text-[var(--text-secondary)] line-through">
-              {formatPrice(product.originalPrice)}
+              {formatPrice(reference)}
             </span>
             <span className="text-[13px] font-semibold text-[var(--accent-blue)]">−{discountPercent} %</span>
           </>
         )}
       </div>
+
+      {verdict && <VerdictNote verdict={verdict} />}
 
       <div className="mt-auto flex flex-col gap-2">
         <PriceSparkline prices={product.priceSeries} muted={isExpired} />

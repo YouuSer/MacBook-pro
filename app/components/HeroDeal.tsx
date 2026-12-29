@@ -3,16 +3,20 @@
 import { useState } from "react";
 import {
   formatPrice,
+  getDiscount,
   getShortTitle,
   getSpecLine,
 } from "@/lib/product-display";
 import type { Product } from "@/lib/types";
+import type { Verdict } from "@/lib/verdict";
+import { VerdictNote } from "./VerdictNote";
 
 export interface HeroPick {
   product: Product;
   score: number;
   reasons: string[];
   label: string;
+  verdict: Verdict | null;
 }
 
 interface HeroDealProps {
@@ -28,9 +32,8 @@ export function HeroDeal({ picks, categoryLabel, onOpen }: HeroDealProps) {
     return null;
   }
 
-  const { product, reasons } = picks[current % picks.length];
-  const discountPercent = Math.round(product.savingsPercent);
-  const hasDiscount = discountPercent >= 1 && product.currentPrice < product.originalPrice;
+  const { product, reasons, verdict } = picks[current % picks.length];
+  const { reference, discountPercent } = getDiscount(product, verdict?.newOffers[0]?.price);
   const go = (delta: number) =>
     setCurrent((index) => (index + delta + picks.length) % picks.length);
 
@@ -91,10 +94,10 @@ export function HeroDeal({ picks, categoryLabel, onOpen }: HeroDealProps) {
 
         <div className="mt-1 flex flex-wrap items-baseline gap-3">
           <span className="text-3xl font-semibold tabular-nums">{formatPrice(product.currentPrice)}</span>
-          {hasDiscount && (
+          {reference !== null && (
             <>
               <span className="text-[15px] text-[var(--text-secondary)] line-through">
-                {formatPrice(product.originalPrice)}
+                {formatPrice(reference)}
               </span>
               <span className="rounded-full bg-[var(--accent-blue)] px-2.5 py-0.5 text-[13px] font-semibold text-white">
                 −{discountPercent} %
@@ -106,6 +109,8 @@ export function HeroDeal({ picks, categoryLabel, onOpen }: HeroDealProps) {
         {reasons.length > 0 && (
           <p className="text-[13px] text-[var(--text-secondary)]">{reasons.join(" · ")}</p>
         )}
+
+        {verdict && <VerdictNote verdict={verdict} />}
 
         <div className="mt-2">
           <a

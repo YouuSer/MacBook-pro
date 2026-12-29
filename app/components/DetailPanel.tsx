@@ -2,9 +2,12 @@
 
 import { useEffect } from "react";
 import type { Product } from "@/lib/types";
+import { getDiscount } from "@/lib/product-display";
+import type { Verdict } from "@/lib/verdict";
 import { Badge } from "./Badge";
 import { FavoriteDetailContent } from "./FavoriteDetailContent";
 import { PriceHistoryChart } from "./PriceHistoryChart";
+import { NewPriceList, VerdictNote } from "./VerdictNote";
 
 export type DetailTarget =
   | { kind: "product"; product: Product }
@@ -12,6 +15,7 @@ export type DetailTarget =
 
 interface DetailPanelProps {
   target: DetailTarget | null;
+  verdict?: Verdict | null;
   onClose: () => void;
 }
 
@@ -26,11 +30,14 @@ function formatDate(value: string) {
 
 // Panneau latéral unique : fiche produit (historique de prix, apparitions, lien Apple)
 // et, si la configuration est suivie, le détail du favori en dessous.
-export function DetailPanel({ target, onClose }: DetailPanelProps) {
+export function DetailPanel({ target, verdict = null, onClose }: DetailPanelProps) {
   const isOpen = target !== null;
   const product = target?.kind === "product" ? target.product : null;
   const favoriteId =
     target?.kind === "favorite" ? target.favoriteId : product?.favoriteId ?? null;
+  const newPriceReference = product
+    ? getDiscount(product, verdict?.newOffers[0]?.price).reference
+    : null;
 
   useEffect(() => {
     if (!isOpen) {
@@ -96,9 +103,11 @@ export function DetailPanel({ target, onClose }: DetailPanelProps) {
                       <span className="text-lg font-bold">
                         {product.currentPrice.toLocaleString("fr-FR")} €
                       </span>
-                      <span className="text-xs text-[var(--text-secondary)] line-through">
-                        {product.originalPrice.toLocaleString("fr-FR")} €
-                      </span>
+                      {newPriceReference !== null && (
+                        <span className="text-xs text-[var(--text-secondary)] line-through">
+                          {newPriceReference.toLocaleString("fr-FR")} €
+                        </span>
+                      )}
                     </div>
                   </div>
                 </section>
@@ -117,6 +126,14 @@ export function DetailPanel({ target, onClose }: DetailPanelProps) {
                     <dd className="mt-1 text-sm font-semibold">{formatDate(product.lastSeen)}</dd>
                   </div>
                 </dl>
+
+                {verdict && (
+                  <section>
+                    <h4 className="mb-3 text-sm font-semibold">Neuf ou reconditionné ?</h4>
+                    <VerdictNote verdict={verdict} showPrices={false} />
+                    <NewPriceList verdict={verdict} />
+                  </section>
+                )}
 
                 <section>
                   <h4 className="mb-3 text-sm font-semibold">Historique des prix</h4>

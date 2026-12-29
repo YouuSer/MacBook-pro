@@ -21,7 +21,9 @@ import {
 } from "@/lib/catalog-view";
 import { getCategoryDefinition, type Category } from "@/lib/product-catalog";
 import { getColorLabel } from "@/lib/product-display";
+import type { NewPrice } from "@/lib/new-prices";
 import type { FavoriteConfig, Product } from "@/lib/types";
+import { getVerdict, isDiscouraged } from "@/lib/verdict";
 import { CatalogStats } from "./CatalogStats";
 import { CatalogToolbar } from "./CatalogToolbar";
 import { CategoryNav } from "./CategoryNav";
@@ -38,6 +40,7 @@ interface ProductGridProps {
   products: Product[];
   unavailableProducts?: Product[];
   favoriteItems?: FavoriteConfig[];
+  newPrices?: NewPrice[];
   canManageFavorites?: boolean;
   headerActions: ReactNode;
 }
@@ -52,6 +55,7 @@ export function ProductGrid({
   products,
   unavailableProducts = [],
   favoriteItems = [],
+  newPrices = [],
   canManageFavorites = false,
   headerActions,
 }: ProductGridProps) {
@@ -99,6 +103,25 @@ export function ProductGrid({
     [products, allProducts]
   );
 
+  const verdicts = useMemo(
+    () =>
+      new Map(
+        products.map((product) => [
+          product.partNumber,
+          getVerdict(
+            product,
+            newPrices,
+            dealInsights.get(product.partNumber)?.configMedianPrice ?? null,
+          ),
+        ]),
+      ),
+    [products, newPrices, dealInsights],
+  );
+  const isPromotable = useCallback(
+    (product: Product) => !isDiscouraged(verdicts.get(product.partNumber)),
+    [verdicts],
+  );
+
   const facetGroups = useMemo(
     () =>
       buildFacetOptions({
@@ -134,17 +157,20 @@ export function ProductGrid({
     () =>
       new Set(
         families.flatMap((group) => {
-          const top = pickTop(group.available, dealInsights);
+          const top = pickTop(
+            group.available.filter(isPromotable),
+            dealInsights,
+          );
           return top ? [top.partNumber] : [];
         }),
       ),
-    [families, dealInsights],
+    [families, dealInsights, isPromotable],
   );
 
   const heroPicks = useMemo<HeroPick[]>(
     () =>
       buildTopPicks({
-        available: products,
+        available: products.filter(isPromotable),
         category: filters.category,
         dealInsights,
       }).map(({ product, insights }) => ({
@@ -152,8 +178,9 @@ export function ProductGrid({
         score: insights.dealScore,
         reasons: insights.reasons,
         label: `Top ${product.productLineLabel}`,
+        verdict: verdicts.get(product.partNumber) ?? null,
       })),
-    [products, filters.category, dealInsights],
+    [products, filters.category, dealInsights, isPromotable, verdicts],
   );
 
   const stats = useMemo(
@@ -275,6 +302,7 @@ export function ProductGrid({
       key={product.partNumber}
       product={product}
       isExpired={isExpired}
+      verdict={isExpired ? null : verdicts.get(product.partNumber)}
       isTop={!isExpired && topPartNumbers.has(product.partNumber)}
       onOpen={openProduct}
       canManageFavorite={canManageFavorites}
@@ -455,7 +483,15 @@ export function ProductGrid({
         </div>
       )}
 
-      <DetailPanel target={detailTarget} onClose={closeDetail} />
+      <DetailPanel
+        target={detailTarget}
+        verdict={
+          detailTarget?.kind === "product"
+            ? verdicts.get(detailTarget.product.partNumber)
+            : null
+        }
+        onClose={closeDetail}
+      />
     </>
   );
 }

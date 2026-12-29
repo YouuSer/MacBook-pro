@@ -3,6 +3,8 @@ import { asc, desc, eq } from "drizzle-orm";
 import { hasAdminSession, isAdminTokenConfigured } from "@/lib/admin-auth";
 import { toApiError } from "@/lib/api-error";
 import { getDb, inspectDbConfig } from "@/lib/db";
+import type { NewPrice } from "@/lib/new-prices";
+import { loadFreshNewPrices } from "@/lib/new-prices-store";
 import { buildFavoriteConfigsView, buildProducts } from "@/lib/product-view";
 import { favoriteConfigs, priceHistory, products, scrapeRuns } from "@/lib/schema";
 import type { FavoriteConfig, Product } from "@/lib/types";
@@ -23,6 +25,7 @@ export default async function Home() {
   let availableProducts: Product[] = [];
   let unavailableProducts: Product[] = [];
   let favoriteItems: FavoriteConfig[] = [];
+  let newPrices: NewPrice[] = [];
   let lastScrapedAt: string | null = null;
   let loadError: ReturnType<typeof toApiError> | null = null;
   const lastDeployedAt = process.env.NEXT_PUBLIC_DEPLOYED_AT ?? null;
@@ -40,7 +43,7 @@ export default async function Home() {
 
   try {
     const db = getDb();
-    const [rows, historyRows, successfulRuns, favoriteRows] = await Promise.all([
+    const [rows, historyRows, successfulRuns, favoriteRows, freshNewPrices] = await Promise.all([
       db.select().from(products).orderBy(desc(products.lastSeen)),
       db
         .select({
@@ -58,7 +61,10 @@ export default async function Home() {
         .orderBy(desc(scrapeRuns.scrapedAt))
         .limit(60),
       db.select().from(favoriteConfigs).orderBy(desc(favoriteConfigs.updatedAt)),
+      loadFreshNewPrices(),
     ]);
+
+    newPrices = freshNewPrices;
 
     lastScrapedAt = successfulRuns[0]?.scrapedAt ?? null;
 
@@ -108,6 +114,7 @@ export default async function Home() {
           products={availableProducts}
           unavailableProducts={unavailableProducts}
           favoriteItems={favoriteItems}
+          newPrices={newPrices}
           canManageFavorites={canManageFavorites}
           headerActions={headerActions}
         />
