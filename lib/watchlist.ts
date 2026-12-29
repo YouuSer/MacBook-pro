@@ -42,3 +42,41 @@ export function buildWatchlistRule(webhookUrl: string): AlertRuleValues {
     filters: WATCHLIST.filters,
   };
 }
+
+export interface RankedMac {
+  chip: string;
+  cpuCores: string;
+  gpuCores: string;
+  memory: string;
+  storage: string;
+  nano?: boolean;
+  reason: string;
+}
+
+// Classement personnel des MacBook Pro 14", en stock ou non, du meilleur choix au dernier recours.
+export const RANKING: RankedMac[] = [
+  {
+    chip: "M5", cpuCores: "10", gpuCores: "10", memory: "32GB", storage: "1TB",
+    reason: "Le meilleur équilibre pour toi : autant de mémoire que ton Mac actuel, deux fois plus de stockage, et de quoi développer, automatiser et débuter sur Blender.",
+  },
+  {
+    chip: "M5", cpuCores: "10", gpuCores: "10", memory: "32GB", storage: "1TB", nano: true,
+    reason: "Le même Mac avec un écran antireflet. Le supplément ne se justifie que si tu travailles en pleine lumière.",
+  },
+  {
+    chip: "M5 Pro", cpuCores: "15", gpuCores: "16", memory: "24GB", storage: "1TB",
+    reason: "Plus rapide pour la 3D, mais 8 Go de moins que ton Mac actuel. À choisir si Blender passe avant les LLM locaux.",
+  },
+  {
+    chip: "M5", cpuCores: "10", gpuCores: "10", memory: "24GB", storage: "1TB",
+    reason: "Le plan B économique. Suffisant pour coder, vite limité pour les LLM locaux.",
+  },
+  {
+    chip: "M4 Pro", cpuCores: "12", gpuCores: "16", memory: "48GB", storage: "1TB",
+    reason: "Le plus à l'aise avec les LLM locaux grâce à ses 48 Go. Ce serait le premier choix s'il redescendait sous ton budget.",
+  },
+  {
+    chip: "M5", cpuCores: "10", gpuCores: "10", memory: "32GB", storage: "2TB",
+    reason: "Notre premier choix avec 2 To. Un disque externe coûte moins cher que la différence.",
+  },
+];
