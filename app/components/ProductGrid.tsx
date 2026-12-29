@@ -11,14 +11,18 @@ import { useRouter } from "next/navigation";
 import {
   buildFacetOptions,
   getFacetKeysForCategory,
+  matchesFacets,
 } from "@/lib/catalog-filters";
 import {
   buildCatalogStats,
   buildDealInsights,
   buildFamilyGroups,
   buildTopPicks,
+  groupByConfig,
   pickTop,
+  type OfferGroup,
 } from "@/lib/catalog-view";
+import { getConfigKey } from "@/lib/deal-score";
 import { getCategoryDefinition, type Category } from "@/lib/product-catalog";
 import { formatPrice, getColorLabel } from "@/lib/product-display";
 import type { NewPrice } from "@/lib/new-prices";
@@ -153,12 +157,41 @@ export function ProductGrid({
     0,
   );
 
+  const visibleOffers = families.reduce(
+    (sum, group) => sum + group.available.reduce((count, { offers }) => count + offers.length, 0),
+    0,
+  );
+  const hiddenExpired = useMemo(
+    () =>
+      filters.includeExpired || families.length > 0
+        ? 0
+        : new Set(
+            unavailableProducts
+              .filter((product) => product.category === filters.category && matchesFacets(product, filters))
+              .map(getConfigKey),
+          ).size,
+    [filters, families, unavailableProducts],
+  );
+  // Coloris de la configuration ouverte : en stock si elle l'est, sinon ses anciens passages.
+  const detailVariants = useMemo(() => {
+    if (detailTarget?.kind !== "product") {
+      return [];
+    }
+
+    const key = getConfigKey(detailTarget.product);
+    const isAvailable = availablePartNumbers.has(detailTarget.product.partNumber);
+    const sameConfig = (isAvailable ? products : unavailableProducts).filter(
+      (product) => getConfigKey(product) === key,
+    );
+    return groupByConfig(sameConfig)[0]?.offers ?? [];
+  }, [detailTarget, products, unavailableProducts, availablePartNumbers]);
+
   const topPartNumbers = useMemo(
     () =>
       new Set(
         families.flatMap((group) => {
           const top = pickTop(
-            group.available.filter(isPromotable),
+            group.available.map(({ lead }) => lead).filter(isPromotable),
             dealInsights,
           );
           return top ? [top.partNumber] : [];
@@ -310,10 +343,10 @@ export function ProductGrid({
     />
   );
 
-  const renderCard = (product: Product, isExpired: boolean) => (
+  const renderCard = ({ key, lead: product, offers }: OfferGroup, isExpired: boolean) => (
     <ProductCard
-      key={product.partNumber}
-      product={product}
+      key={key}
+      offers={offers}
       isExpired={isExpired}
       verdict={isExpired ? null : verdicts.get(product.partNumber)}
       isTop={!isExpired && topPartNumbers.has(product.partNumber)}
@@ -430,7 +463,8 @@ export function ProductGrid({
             <CatalogToolbar
               sort={filters.sort}
               onSortChange={(sort) => updateFilters({ sort })}
-              availableCount={visibleAvailable}
+              configCount={visibleAvailable}
+              offerCount={visibleOffers}
               expiredCount={filters.includeExpired ? visibleExpired : null}
               tags={activeFilterTags}
               onOpenFilters={() => setFiltersOpen(true)}
@@ -440,9 +474,20 @@ export function ProductGrid({
               <div className="py-20 text-center">
                 <p className="mb-3 text-base text-[var(--text-secondary)]">
                   {hasActiveFilters
-                    ? "Aucune offre ne correspond à vos filtres"
+                    ? "Rien en stock ne correspond à vos filtres"
                     : "Aucune offre reconditionnée dans cette catégorie pour le moment"}
                 </p>
+                {hiddenExpired > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => updateFilters({ includeExpired: true })}
+                    className="mb-4 block w-full text-sm font-medium text-[var(--accent-blue)] hover:underline"
+                  >
+                    {hiddenExpired > 1
+                      ? `Voir les ${hiddenExpired} configurations déjà passées`
+                      : "Voir la configuration déjà passée"}
+                  </button>
+                )}
                 {hasActiveFilters && (
                   <button
                     onClick={clearAll}
@@ -489,8 +534,8 @@ export function ProductGrid({
               className="sticky bottom-0 mt-6 w-full rounded-xl bg-[var(--accent-blue)] py-3.5 text-base font-semibold text-white"
             >
               Voir{" "}
-              {visibleAvailable + (filters.includeExpired ? visibleExpired : 0)}{" "}
-              offres
+              {visibleAvailable + visibleExpired}{" "}
+              {visibleAvailable + visibleExpired > 1 ? "configurations" : "configuration"}
             </button>
           </div>
         </div>
@@ -503,6 +548,8 @@ export function ProductGrid({
             ? verdicts.get(detailTarget.product.partNumber)
             : null
         }
+        variants={detailVariants}
+        onSelect={openProduct}
         onClose={closeDetail}
       />
     </>

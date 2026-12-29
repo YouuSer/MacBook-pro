@@ -2,7 +2,6 @@
 
 import { getFavoriteStateLabel } from "@/lib/favorites";
 import type { FavoriteConfig } from "@/lib/types";
-import { Badge } from "./Badge";
 
 interface FavoritesSectionProps {
   favorites: FavoriteConfig[];
@@ -43,7 +42,7 @@ export function FavoritesSection({
         <div>
           <h2 className="text-lg font-semibold text-[var(--fg)]">Favoris</h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Suivi multi-apparitions et historique agrégé par configuration.
+            Tous coloris confondus. Leur retour en stock est signalé par vos alertes actives.
           </p>
         </div>
         <span className="rounded-full bg-[var(--surface-secondary)] px-3 py-1.5 text-xs text-[var(--text-secondary)]">
@@ -75,7 +74,6 @@ export function FavoritesSection({
               className="group relative overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 text-left shadow-[var(--shadow-sm)] transition-all hover:-translate-y-1 hover:border-[var(--border-hover)] hover:shadow-[var(--shadow-md)]"
             >
               <div className="absolute right-4 top-4 flex items-center gap-2">
-                <Badge variant="favorite">Favori</Badge>
                 {canManage && (
                   <button
                     type="button"
@@ -109,7 +107,7 @@ export function FavoritesSection({
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 pr-10">
                     <span
                       className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                         favorite.currentState === "available"
@@ -120,11 +118,10 @@ export function FavoritesSection({
                       {getFavoriteStateLabel(favorite.currentState)}
                     </span>
                     <span className="rounded-full bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]">
-                      {favorite.currentMatchCount} SKU actif
-                      {favorite.currentMatchCount > 1 ? "s" : ""}
+                      {favorite.currentMatchCount} coloris en stock
                     </span>
                   </div>
-                  <p className="mt-3 line-clamp-2 text-sm font-semibold text-[var(--fg)]">
+                  <p className="mt-3 text-sm font-semibold text-[var(--fg)]">
                     {favorite.label}
                   </p>
                   <div className="mt-4 flex items-end justify-between gap-3">

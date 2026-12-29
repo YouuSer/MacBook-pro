@@ -4,7 +4,6 @@ import {
   alertRules,
   favoriteConfigs,
   favoriteEvents,
-  favoriteNotificationSettings,
   priceHistory,
   products,
   scrapeRuns,
@@ -26,8 +25,9 @@ import {
   buildFavoriteWebhookRequest,
   getFavoriteEventCandidate,
   matchesFavoriteConfig,
-  parseFavoriteNotificationSettingsRow,
+  getFavoriteRecipients,
   type FavoriteEventCandidate,
+  type FavoriteRecipient,
   type FavoriteState,
   toFavoriteProductMatch,
 } from "./favorites";
@@ -106,39 +106,18 @@ async function deliverAlert(rule: AlertRule, candidate: AlertCandidate, now: str
   }
 }
 
-async function deliverAlertNotifications(candidates: AlertCandidate[], now: string) {
-  if (candidates.length === 0) {
-    return;
-  }
-
-  const rules = await loadActiveAlertRules();
-
-  if (rules.length === 0) {
-    return;
-  }
-
-  const deliveries = candidates.flatMap((candidate) =>
-    rules
-      .filter((rule) => ruleMatchesAlertCandidate(rule, candidate))
-      .map((rule) => deliverAlert(rule, candidate, now))
+// Renvoie les couples adresse / offre déjà traités, pour ne pas répéter un favori.
+async function deliverAlertNotifications(rules: AlertRule[], candidates: AlertCandidate[], now: string) {
+  const matches = candidates.flatMap((candidate) =>
+    rules.filter((rule) => ruleMatchesAlertCandidate(rule, candidate)).map((rule) => ({ rule, candidate }))
   );
 
-  if (deliveries.length === 0) {
-    return;
-  }
+  await Promise.allSettled(matches.map(({ rule, candidate }) => deliverAlert(rule, candidate, now)));
 
-  await Promise.allSettled(deliveries);
-}
-
-async function loadFavoriteNotificationSettings() {
-  const db = getDb();
-  const rows = await db
-    .select()
-    .from(favoriteNotificationSettings)
-    .orderBy(desc(favoriteNotificationSettings.updatedAt))
-    .limit(1);
-
-  return parseFavoriteNotificationSettingsRow(rows[0]);
+  return matches.map(({ rule, candidate }) => ({
+    webhookUrl: rule.webhookUrl,
+    partNumber: candidate.partNumber,
+  }));
 }
 
 async function storeFavoriteEvent(args: {
@@ -164,53 +143,44 @@ async function storeFavoriteEvent(args: {
   });
 }
 
+async function postFavoriteEvent(
+  { webhookUrl, channelType }: FavoriteRecipient,
+  favoriteLabel: string,
+  candidate: FavoriteEventCandidate
+) {
+  try {
+    const request = buildFavoriteWebhookRequest(channelType, favoriteLabel, candidate);
+    const response = await fetch(webhookUrl, {
+      method: "POST",
+      headers: request.headers,
+      body: request.body,
+    });
+    return response.ok ? null : `Webhook returned ${response.status}`;
+  } catch (error) {
+    return error instanceof Error ? error.message : "Unknown webhook error";
+  }
+}
+
 async function deliverFavoriteEvent(args: {
   candidate: FavoriteEventCandidate;
   favoriteLabel: string;
-  settings: Awaited<ReturnType<typeof loadFavoriteNotificationSettings>>;
+  recipients: FavoriteRecipient[];
   now: string;
 }) {
-  let deliveryStatus: "success" | "error" | null = null;
-  let deliveryError: string | null = null;
-  let deliveredAt: string | null = null;
-  const shouldDeliver =
-    args.settings.enabled &&
-    Boolean(args.settings.webhookUrl) &&
-    args.settings.triggers.includes(args.candidate.eventType);
-
-  if (shouldDeliver) {
-    try {
-      const request = buildFavoriteWebhookRequest(
-        args.settings,
-        args.favoriteLabel,
-        args.candidate
-      );
-      const response = await fetch(args.settings.webhookUrl, {
-        method: "POST",
-        headers: request.headers,
-        body: request.body,
-      });
-
-      if (!response.ok) {
-        deliveryStatus = "error";
-        deliveryError = `Webhook returned ${response.status}`;
-      } else {
-        deliveryStatus = "success";
-        deliveredAt = args.now;
-      }
-    } catch (error) {
-      deliveryStatus = "error";
-      deliveryError =
-        error instanceof Error ? error.message : "Unknown webhook error";
-    }
-  }
+  const errors = (
+    await Promise.all(
+      args.recipients.map((recipient) => postFavoriteEvent(recipient, args.favoriteLabel, args.candidate))
+    )
+  ).filter((error) => error !== null);
+  const deliveryStatus =
+    args.recipients.length === 0 ? null : errors.length > 0 ? ("error" as const) : ("success" as const);
 
   try {
     await storeFavoriteEvent({
       candidate: args.candidate,
       deliveryStatus,
-      deliveryError,
-      deliveredAt,
+      deliveryError: errors.length > 0 ? errors.join(" | ") : null,
+      deliveredAt: deliveryStatus === "success" ? args.now : null,
       now: args.now,
     });
   } catch (error) {
@@ -218,9 +188,13 @@ async function deliverFavoriteEvent(args: {
   }
 }
 
-async function syncFavoriteConfigsAfterScrape(now: string) {
+async function syncFavoriteConfigsAfterScrape(
+  now: string,
+  rules: AlertRule[],
+  alreadySent: Awaited<ReturnType<typeof deliverAlertNotifications>>
+) {
   const db = getDb();
-  const [favoriteRows, productRows, settings] = await Promise.all([
+  const [favoriteRows, productRows] = await Promise.all([
     db.select().from(favoriteConfigs),
     db
       .select({
@@ -239,7 +213,6 @@ async function syncFavoriteConfigsAfterScrape(now: string) {
         lastSeen: products.lastSeen,
       })
       .from(products),
-    loadFavoriteNotificationSettings(),
   ]);
 
   if (favoriteRows.length === 0) {
@@ -256,6 +229,7 @@ async function syncFavoriteConfigsAfterScrape(now: string) {
   const pendingEvents: Array<{
     candidate: FavoriteEventCandidate;
     favoriteLabel: string;
+    recipients: FavoriteRecipient[];
   }> = [];
 
   for (const favorite of favoriteRows) {
@@ -293,6 +267,12 @@ async function syncFavoriteConfigsAfterScrape(now: string) {
       pendingEvents.push({
         candidate: transition.event,
         favoriteLabel: favorite.label,
+        recipients: getFavoriteRecipients({
+          eventType: transition.event.eventType,
+          partNumbers: matches.map((product) => product.partNumber),
+          rules,
+          alreadySent,
+        }),
       });
     }
   }
@@ -306,7 +286,7 @@ async function syncFavoriteConfigsAfterScrape(now: string) {
       deliverFavoriteEvent({
         candidate: event.candidate,
         favoriteLabel: event.favoriteLabel,
-        settings,
+        recipients: event.recipients,
         now,
       })
     )
@@ -354,17 +334,18 @@ export async function runScrapeJob(categories: readonly Category[] = CATEGORIES)
   }
 }
 
-async function hasWatchedOffers() {
+async function hasActiveAlert() {
   const db = getDb();
-  const [rules, favorites] = await Promise.all([
-    db.select({ id: alertRules.id }).from(alertRules).where(eq(alertRules.enabled, true)).limit(1),
-    db.select({ id: favoriteConfigs.id }).from(favoriteConfigs).limit(1),
-  ]);
-  return rules.length > 0 || favorites.length > 0;
+  const rules = await db
+    .select({ id: alertRules.id })
+    .from(alertRules)
+    .where(eq(alertRules.enabled, true))
+    .limit(1);
+  return rules.length > 0;
 }
 
 // Appelé toutes les 10 minutes : tout le catalogue à 0 et 30, les Mac seuls entre-temps, et
-// seulement si une alerte ou un favori attend une réponse.
+// seulement si une alerte est active : sans elle, personne ne serait prévenu, favoris compris.
 export function isFullScanSlot(date: Date) {
   return date.getUTCMinutes() % 30 < 10;
 }
@@ -374,7 +355,7 @@ export async function runScheduledScan(date = new Date()) {
     return runScrapeJob();
   }
 
-  return (await hasWatchedOffers()) ? runScrapeJob(["mac"]) : null;
+  return (await hasActiveAlert()) ? runScrapeJob(["mac"]) : null;
 }
 
 async function scanCategories(categories: readonly Category[]) {
@@ -525,14 +506,18 @@ async function scanCategories(categories: readonly Category[]) {
         : null,
   });
 
+  let rules: AlertRule[] = [];
+  let alreadySent: Awaited<ReturnType<typeof deliverAlertNotifications>> = [];
+
   try {
-    await deliverAlertNotifications(alertCandidates, now);
+    rules = await loadActiveAlertRules();
+    alreadySent = await deliverAlertNotifications(rules, alertCandidates, now);
   } catch (error) {
     console.error("Alert delivery pipeline failed", error);
   }
 
   try {
-    await syncFavoriteConfigsAfterScrape(now);
+    await syncFavoriteConfigsAfterScrape(now, rules, alreadySent);
   } catch (error) {
     console.error("Favorite sync pipeline failed", error);
   }

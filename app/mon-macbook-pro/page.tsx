@@ -4,7 +4,7 @@ import { desc, eq, inArray, like } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { buildMyMacView, type MyMacPick } from "@/lib/my-mac";
 import { loadFreshNewPrices } from "@/lib/new-prices-store";
-import { formatCapacity, formatPrice, formatShortDate } from "@/lib/product-display";
+import { describeNewPriceTrend, formatCapacity, formatPrice, formatShortDate } from "@/lib/product-display";
 import { buildProducts } from "@/lib/product-view";
 import { formatDays, formatStockTime, RECENT_DAYS, type AdviceKind } from "@/lib/restock";
 import { isScanStale } from "@/lib/scan-health";
@@ -13,6 +13,7 @@ import { WATCHLIST } from "@/lib/watchlist";
 import { SiteHeader } from "../components/SiteHeader";
 import { StockTimeline } from "../components/StockTimeline";
 import { ThemeToggle } from "../components/ThemeToggle";
+import { AfterResale, ResaleCost } from "./Resale";
 
 export const dynamic = "force-dynamic";
 
@@ -144,10 +145,22 @@ function AnswerPanel({ pick, kind, others, now }: { pick: MyMacPick; kind: "buy"
           <Fact
             label={`${pick.newOffer.label}, ${pick.newOffer.offer.seller}`}
             value={formatPrice(pick.newOffer.offer.price)}
-            detail={`${formatPrice(pick.newOffer.offer.price - stats.lastPrice)} de plus`}
+            detail={[
+              `${formatPrice(pick.newOffer.offer.price - stats.lastPrice)} de plus`,
+              describeNewPriceTrend(pick.newOffer.offer.history),
+            ]
+              .filter(Boolean)
+              .join(". ")}
           />
         )}
       </dl>
+
+      <ResaleCost
+        costs={[
+          { label: getName(pick), price: stats.lastPrice },
+          ...(pick.newOffer ? [{ label: pick.newOffer.label, price: pick.newOffer.offer.price }] : []),
+        ]}
+      />
 
       <div className="mt-8">
         <h2 className="mb-2 text-[13px] text-[var(--text-secondary)]">En stock ces six derniers mois</h2>
@@ -180,6 +193,7 @@ function RankingRow({ pick, rank, now }: { pick: MyMacPick; rank: number; now: n
                 ? `vu il y a ${formatDays(stats.absentDays)}`
                 : null}
             {newOffer && ` · ${newOffer.label} ${formatPrice(newOffer.offer.price)}`}
+            {stats && <AfterResale price={stats.lastPrice} />}
           </span>
         </div>
         {stats && (

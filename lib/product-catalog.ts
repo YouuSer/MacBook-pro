@@ -1,4 +1,4 @@
-export const CATEGORIES = ["mac", "iphone", "airpods", "appletv", "homepod"] as const;
+export const CATEGORIES = ["mac", "iphone", "appletv", "homepod"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 // Clé de famille Apple (refurbClearModel), ex. "macbookair", "macmini", "iphone16pro".
@@ -16,7 +16,6 @@ export interface CategoryDefinition {
 export const CATEGORY_DEFINITIONS: CategoryDefinition[] = [
   { id: "mac", label: "Mac", path: "mac", filters: ["productLines", "chips", "memories", "storages", "screenSizes"] },
   { id: "iphone", label: "iPhone", path: "iphone", filters: ["productLines", "storages", "colors"] },
-  { id: "airpods", label: "AirPods", path: "airpods", filters: ["productLines", "colors"] },
   { id: "appletv", label: "Apple TV", path: "appletv", filters: ["productLines", "storages"] },
   { id: "homepod", label: "HomePod", path: "homepod", filters: ["productLines", "colors"] },
 ];
@@ -136,9 +135,6 @@ export function getProductLineFromTitle(title: string): ProductLine | null {
   const iphone = normalized.match(/iphone\s+(\d+e?)(?:\s+(pro max|pro|plus|mini))?/);
   if (iphone) return `iphone${iphone[1]}${(iphone[2] ?? "").replace(/\s+/g, "")}`;
 
-  const airpods = normalized.match(/airpods(?:\s+(pro|max))?(?:\s+(\d))?/);
-  if (airpods) return `airpods${airpods[1] ?? ""}${airpods[2] ?? ""}`;
-
   return null;
 }
 
@@ -151,7 +147,6 @@ export function resolveProductLine(
 
 export function getCategoryForProductLine(productLine: ProductLine): Category {
   if (productLine.startsWith("iphone")) return "iphone";
-  if (productLine.startsWith("airpods")) return "airpods";
   if (productLine.startsWith("appletv")) return "appletv";
   if (productLine.startsWith("homepod")) return "homepod";
   return "mac";
@@ -183,13 +178,6 @@ export function getProductLineLabel(productLine: ProductLine, fallback?: string 
   if (iphone) {
     const tier = { promax: " Pro Max", pro: " Pro", plus: " Plus", mini: " mini" }[iphone[2] ?? ""] ?? "";
     return `iPhone ${iphone[1]}${tier}`;
-  }
-
-  const airpods = productLine.match(/^airpods(pro|max)?(\d{1,2})?/);
-  if (airpods) {
-    return ["AirPods", airpods[1] === "pro" ? "Pro" : airpods[1] === "max" ? "Max" : "", airpods[2] ?? ""]
-      .filter(Boolean)
-      .join(" ");
   }
 
   return productLine;

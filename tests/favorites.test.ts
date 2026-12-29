@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildFavoriteConfigIdentity,
   buildFavoriteConfigKey,
   getFavoriteEventCandidate,
+  getFavoriteRecipients,
   type FavoriteProductMatch,
 } from "../lib/favorites";
 
@@ -60,17 +62,25 @@ describe("favorite config normalization", () => {
     );
   });
 
-  it("changes the key when color differs", () => {
-    expect(
-      buildFavoriteConfigKey(baseProduct)
-    ).not.toBe(
-      buildFavoriteConfigKey({
-        ...baseProduct,
-        color: "silver",
-        title:
-          "MacBook Pro 14 pouces reconditionné avec puce Apple M5, CPU 10 cœurs, GPU 10 cœurs - Argent",
-      })
+  it("ignores the color and leaves it out of the label", () => {
+    const silver = {
+      ...baseProduct,
+      color: "silver",
+      title: baseProduct.title.replace("Noir sidéral", "Argent"),
+    };
+
+    expect(buildFavoriteConfigKey(silver)).toBe(buildFavoriteConfigKey(baseProduct));
+    expect(buildFavoriteConfigIdentity(silver).label).toBe(
+      "MacBook Pro 14 pouces reconditionné avec puce Apple M5, CPU 10 cœurs, GPU 10 cœurs, 16 Go, 512 Go"
     );
+    expect(
+      buildFavoriteConfigIdentity({
+        ...baseProduct,
+        memory: "",
+        storage: "1tb",
+        title: "iPhone 16 Pro 1 To reconditionné - Titane noir (déverrouillé)",
+      }).label
+    ).toBe("iPhone 16 Pro 1 To reconditionné");
   });
 
   it("changes the key when nano-texture differs", () => {
@@ -83,6 +93,28 @@ describe("favorite config normalization", () => {
           "MacBook Pro 14 pouces reconditionné avec puce Apple M5, CPU 10 cœurs, GPU 10 cœurs et écran nano-texturé - Noir sidéral",
       })
     );
+  });
+});
+
+describe("favorite recipients", () => {
+  const discord = { webhookUrl: "https://discord.test/1", channelType: "discord" as const };
+  const slack = { webhookUrl: "https://slack.test/1", channelType: "slack" as const };
+  const base = { partNumbers: ["A", "B"], rules: [discord, slack, discord], alreadySent: [] };
+
+  it("writes once per address used by the active alerts", () => {
+    expect(getFavoriteRecipients({ ...base, eventType: "reappearance" })).toEqual([discord, slack]);
+  });
+
+  it("skips an address that just received the same config", () => {
+    const alreadySent = [
+      { webhookUrl: discord.webhookUrl, partNumber: "B" },
+      { webhookUrl: slack.webhookUrl, partNumber: "OTHER" },
+    ];
+    expect(getFavoriteRecipients({ ...base, alreadySent, eventType: "price_drop" })).toEqual([slack]);
+  });
+
+  it("never sends a disappearance", () => {
+    expect(getFavoriteRecipients({ ...base, eventType: "expiration" })).toEqual([]);
   });
 });
 

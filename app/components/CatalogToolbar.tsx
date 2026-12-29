@@ -5,7 +5,8 @@ import { SORT_OPTIONS, type SortOption } from "@/lib/catalog-filters";
 interface CatalogToolbarProps {
   sort: SortOption;
   onSortChange: (sort: SortOption) => void;
-  availableCount: number;
+  configCount: number;
+  offerCount: number;
   expiredCount: number | null;
   tags: Array<{ key: string; label: string; onRemove: () => void }>;
   onOpenFilters: () => void;
@@ -14,7 +15,8 @@ interface CatalogToolbarProps {
 export function CatalogToolbar({
   sort,
   onSortChange,
-  availableCount,
+  configCount,
+  offerCount,
   expiredCount,
   tags,
   onOpenFilters,
@@ -22,8 +24,9 @@ export function CatalogToolbar({
   return (
     <div className="mb-6 flex flex-wrap items-center gap-2">
       <span className="text-sm text-[var(--text-secondary)]">
-        <span className="font-semibold text-[var(--fg)]">{availableCount}</span> disponible
-        {availableCount > 1 ? "s" : ""}
+        <span className="font-semibold text-[var(--fg)]">{configCount}</span> configuration
+        {configCount > 1 ? "s" : ""} en stock
+        {offerCount > configCount && `, ${offerCount} offres`}
         {expiredCount !== null && ` · ${expiredCount} expirée${expiredCount > 1 ? "s" : ""}`}
       </span>
       {tags.map((tag) => (

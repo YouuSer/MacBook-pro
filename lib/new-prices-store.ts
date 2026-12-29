@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { getLineForRun, scrapeAppleNewPrices, type ScrapedNewPrice } from "./apple-new-scraper";
 import { getDb } from "./db";
 import { isFreshNewPrice, type NewPrice } from "./new-prices";
@@ -75,11 +75,26 @@ export async function loadNewPrices(): Promise<NewPrice[]> {
   return getDb().select().from(newPrices).orderBy(desc(newPrices.checkedAt));
 }
 
+async function attachHistory(prices: NewPrice[]): Promise<NewPrice[]> {
+  try {
+    const rows = await getDb().select().from(newPriceHistory).orderBy(asc(newPriceHistory.firstSeenAt));
+    return prices.map((price) => ({
+      ...price,
+      history: rows
+        .filter((row) => row.configKey === price.configKey && row.seller === price.seller)
+        .map((row) => ({ price: row.price, firstSeenAt: row.firstSeenAt, lastSeenAt: row.lastSeenAt })),
+    }));
+  } catch (error) {
+    console.error("Failed to load new price history", error);
+    return prices;
+  }
+}
+
 // Les prix neufs enrichissent le catalogue : leur absence ne doit pas empêcher de l'afficher.
 export async function loadFreshNewPrices() {
   try {
     const now = Date.now();
-    return (await loadNewPrices()).filter((price) => isFreshNewPrice(price, now));
+    return await attachHistory((await loadNewPrices()).filter((price) => isFreshNewPrice(price, now)));
   } catch (error) {
     console.error("Failed to load new prices", error);
     return [];

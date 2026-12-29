@@ -1,5 +1,5 @@
 import { formatScreenSize } from "./product-catalog";
-import type { Product } from "./types";
+import type { PriceHistoryEntry, Product } from "./types";
 
 const COLOR_MAP: Record<string, { hex: string; label: string }> = {
   spacegray: { hex: "#7d7e80", label: "Gris sidéral" },
@@ -54,14 +54,14 @@ export function getShortTitle(product: Product) {
   return [product.productLineLabel, screen, product.chip].filter(Boolean).join(" ");
 }
 
-// Ligne de specs : « CPU 12 · GPU 16 · 24 Go · 512 Go · Noir sidéral ».
-export function getSpecLine(product: Product) {
+// Ligne de specs : « CPU 12 · GPU 16 · 24 Go · 512 Go · Noir sidéral », coloris en option.
+export function getSpecLine(product: Product, showColor = true) {
   return [
     product.cpuCores ? `CPU ${product.cpuCores}` : null,
     product.gpuCores ? `GPU ${product.gpuCores}` : null,
     product.memory ? formatCapacity(product.memory) : null,
     product.storage ? formatCapacity(product.storage) : null,
-    product.color ? getColorLabel(product.color) : null,
+    showColor && product.color ? getColorLabel(product.color) : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -89,6 +89,23 @@ export function formatShortDate(value: string) {
   });
 }
 
+// Dernier mouvement d'un prix neuf : « Baisse de 140 € le 12 janv. ».
+export function describeNewPriceTrend(history: PriceHistoryEntry[] | undefined) {
+  if (!history || history.length === 0) {
+    return null;
+  }
+
+  const last = history[history.length - 1];
+  const previous = history[history.length - 2];
+
+  if (!previous) {
+    return `Inchangé depuis le début du suivi, le ${formatShortDate(last.firstSeenAt)}`;
+  }
+
+  const change = last.price - previous.price;
+  return `${change < 0 ? "Baisse" : "Hausse"} de ${formatPrice(Math.abs(change))} le ${formatShortDate(last.firstSeenAt)}`;
+}
+
 export type ProductStatus =
   | { kind: "expired"; label: string }
   | { kind: "new"; label: string }
@@ -105,15 +122,23 @@ export function getProductStatus(product: Product, isExpired: boolean): ProductS
 }
 
 // Pied de carte : contexte temporel le plus utile selon l'état de l'offre.
-export function getProductFootnote(product: Product, isExpired: boolean) {
+export function getProductFootnote(product: Product, isExpired: boolean, offers: Product[] = [product]) {
+  // Le nombre de passages est compté par coloris : il n'a pas de sens pour toute la configuration.
+  const isSingle = offers.length === 1;
+
   if (isExpired) {
-    return product.appearanceCount > 1
+    return isSingle && product.appearanceCount > 1
       ? `Vu ${product.appearanceCount} fois · dernière le ${formatShortDate(product.appearanceLastSeen)}`
       : `Vu pour la dernière fois le ${formatShortDate(product.appearanceLastSeen)}`;
   }
 
   if (product.priceTrend === "down" && product.previousPrice !== null) {
     return `−${formatPrice(product.previousPrice - product.currentPrice)} depuis le dernier prix`;
+  }
+
+  if (!isSingle) {
+    const since = offers.map((offer) => offer.appearanceFirstSeen).sort()[0];
+    return `En stock depuis le ${formatShortDate(since)}`;
   }
 
   if (product.appearanceCount > 1) {

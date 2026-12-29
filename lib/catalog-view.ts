@@ -1,6 +1,7 @@
 import { matchesFacets, type CatalogFilterState, type SortOption } from "./catalog-filters";
 import {
   buildDealContext,
+  getConfigKey,
   getDealInsights,
   NOTABLE_DEAL_SCORE,
   type DealInsights,
@@ -9,11 +10,18 @@ import { compareProductLines, type Category } from "./product-catalog";
 import { getSortableCapacityValue } from "./product-filters";
 import type { Product } from "./types";
 
+// Une configuration et ses coloris. Le premier (lead) la représente sur la carte.
+export interface OfferGroup {
+  key: string;
+  lead: Product;
+  offers: Product[];
+}
+
 export interface FamilyGroup {
   productLine: string;
   label: string;
-  available: Product[];
-  expired: Product[];
+  available: OfferGroup[];
+  expired: OfferGroup[];
 }
 
 export interface CatalogStatsSummary {
@@ -51,18 +59,53 @@ export function sortProducts(
       return result.sort(
         (a, b) => getSortableCapacityValue(b.storage) - getSortableCapacityValue(a.storage)
       );
-    case "appearances-desc":
-      return result.sort(
-        (a, b) =>
-          b.appearanceCount - a.appearanceCount ||
-          new Date(b.appearanceLastSeen).getTime() - new Date(a.appearanceLastSeen).getTime()
-      );
     case "newest":
       return result.sort(
         (a, b) =>
           new Date(b.appearanceFirstSeen).getTime() - new Date(a.appearanceFirstSeen).getTime()
       );
   }
+}
+
+// Le moins cher d'abord ; à prix égal, le dernier vu.
+export function groupByConfig(products: Product[]): OfferGroup[] {
+  const byKey = new Map<string, Product[]>();
+  for (const product of products) {
+    const key = getConfigKey(product);
+    byKey.set(key, [...(byKey.get(key) ?? []), product]);
+  }
+
+  return Array.from(byKey, ([key, group]) => {
+    const offers = group.sort(
+      (a, b) =>
+        a.currentPrice - b.currentPrice ||
+        b.lastSeen.localeCompare(a.lastSeen) ||
+        a.color.localeCompare(b.color)
+    );
+    return { key, lead: offers[0], offers };
+  });
+}
+
+// Pour un Mac absent, le prix utile est celui de son dernier passage, pas le plus bas jamais vu.
+function groupExpiredByConfig(products: Product[]) {
+  return groupByConfig(products).map((group) => {
+    const offers = [...group.offers].sort((a, b) => b.lastSeen.localeCompare(a.lastSeen));
+    return { ...group, lead: offers[0], offers };
+  });
+}
+
+function sortGroups(groups: OfferGroup[], sort: SortOption, dealInsights: Map<string, DealInsights>) {
+  if (sort === "newest") {
+    // Un nouveau coloris suffit à faire remonter la configuration.
+    const latest = ({ offers }: OfferGroup) =>
+      Math.max(...offers.map((offer) => new Date(offer.appearanceFirstSeen).getTime()));
+    return [...groups].sort((a, b) => latest(b) - latest(a));
+  }
+
+  const byLead = new Map(groups.map((group) => [group.lead.partNumber, group]));
+  return sortProducts(groups.map(({ lead }) => lead), sort, dealInsights).map(
+    (lead) => byLead.get(lead.partNumber)!
+  );
 }
 
 // Meilleure affaire d'une liste, seulement si son score est assez bon pour être mis en avant.
@@ -104,30 +147,29 @@ export function buildFamilyGroups(args: {
   dealInsights: Map<string, DealInsights>;
 }): FamilyGroup[] {
   const { filters, dealInsights } = args;
-  const byLine = new Map<string, FamilyGroup>();
   const matches = (product: Product) =>
     product.category === filters.category && matchesFacets(product, filters);
+  const available = args.available.filter(matches);
+  const inStock = new Set(available.map(getConfigKey));
+  // Une configuration en stock dans un coloris n'est pas expirée dans les autres.
+  const expired = filters.includeExpired
+    ? args.expired.filter((product) => matches(product) && !inStock.has(getConfigKey(product)))
+    : [];
+  const availableByLine = groupByProductLine(available);
+  const expiredByLine = groupByProductLine(expired);
 
-  const register = (product: Product, bucket: "available" | "expired") => {
-    const group =
-      byLine.get(product.productLine) ??
-      { productLine: product.productLine, label: product.productLineLabel, available: [], expired: [] };
-    group[bucket].push(product);
-    byLine.set(product.productLine, group);
-  };
-
-  args.available.filter(matches).forEach((product) => register(product, "available"));
-  if (filters.includeExpired) {
-    args.expired.filter(matches).forEach((product) => register(product, "expired"));
-  }
-
-  return Array.from(byLine.values())
-    .sort((a, b) => compareProductLines(a.productLine, b.productLine))
-    .map((group) => ({
-      ...group,
-      available: sortProducts(group.available, filters.sort, dealInsights),
-      expired: sortProducts(group.expired, filters.sort, dealInsights),
-    }));
+  return Array.from(new Set([...availableByLine.keys(), ...expiredByLine.keys()]))
+    .sort(compareProductLines)
+    .map((productLine) => {
+      const inLine = availableByLine.get(productLine) ?? [];
+      const goneFromLine = expiredByLine.get(productLine) ?? [];
+      return {
+        productLine,
+        label: (inLine[0] ?? goneFromLine[0]).productLineLabel,
+        available: sortGroups(groupByConfig(inLine), filters.sort, dealInsights),
+        expired: sortGroups(groupExpiredByConfig(goneFromLine), filters.sort, dealInsights),
+      };
+    });
 }
 
 export function buildTopPicks(args: {

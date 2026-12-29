@@ -1,6 +1,4 @@
-import { hasNanoTexture } from "./favorites";
-import { normalizeAppleText, normalizeScreenSize } from "./product-catalog";
-import { normalizeFilterTextValue } from "./product-filters";
+import { buildFavoriteConfigKey } from "./favorites";
 import type { Product } from "./types";
 
 // Score « meilleure affaire » : qualité du prix, quelle que soit la puissance de la machine.
@@ -49,21 +47,9 @@ function pushReason(reasons: string[], reason: string) {
   }
 }
 
-// Même machine, couleur ignorée. Les cœurs et l'écran nano-texturé changent le prix : ils comptent.
-// Les écrans n'ont pas de specs structurées, leur titre distingue modèle, verre et support.
+// Même machine, coloris ignoré.
 export function getConfigKey(product: Product) {
-  return [
-    product.productLine,
-    normalizeFilterTextValue(product.chip),
-    product.cpuCores,
-    product.gpuCores,
-    normalizeFilterTextValue(product.memory),
-    normalizeFilterTextValue(product.storage),
-    normalizeScreenSize(product.screenSize),
-    product.releaseYear.match(/\d{4}/)?.[0] ?? "",
-    hasNanoTexture(product.title) ? "NANO" : "STANDARD",
-    product.productLine === "display" ? normalizeAppleText(product.title).toLowerCase() : "",
-  ].join("|");
+  return buildFavoriteConfigKey(product);
 }
 
 export function buildDealContext(available: Product[], all: Product[]): DealContext {

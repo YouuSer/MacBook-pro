@@ -87,17 +87,12 @@ export function parseBootstrapTiles(
   category: Category,
   data: AppleRefurbBootstrap
 ): ScrapedProduct[] {
-  const modelLabels = {
-    ...data.dictionaries?.dimensions?.refurbClearModel,
-    ...data.dictionaries?.dimensions?.heroAirPods,
-  };
+  const modelLabels = data.dictionaries?.dimensions?.refurbClearModel ?? {};
 
   return (data.tiles ?? []).flatMap((tile) => {
     const normalizedTitle = normalizeAppleText(tile.title);
     const dims = tile.filters.dimensions;
-    const modelKey = dims.refurbClearModel ?? dims.heroAirPods;
-    // Les clés génériques ("macbookair") sont fiables ; pour AirPods on préfère le titre
-    // car la clé Apple ("airpodspro2023") encode l'année et non la génération.
+    const modelKey = dims.refurbClearModel;
     const productLine =
       getProductLineFromTitle(normalizedTitle) ?? normalizeProductLine(modelKey);
 

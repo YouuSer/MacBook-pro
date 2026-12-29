@@ -7,7 +7,7 @@ import {
   parseCoreCounts,
 } from "./product-catalog";
 import { normalizeFilterTextValue } from "./product-filters";
-import type { Product } from "./types";
+import type { PriceHistoryEntry, Product } from "./types";
 
 // Ordre de confiance : à prix égal, le premier vendeur l'emporte.
 export const RETAILERS = ["Fnac", "Darty", "Boulanger", "Amazon"] as const;
@@ -38,6 +38,8 @@ export interface NewPrice {
   price: number;
   url: string | null;
   checkedAt: string;
+  // Périodes à prix constant, de la plus ancienne à la plus récente.
+  history?: PriceHistoryEntry[];
 }
 
 function isNano(text: string) {

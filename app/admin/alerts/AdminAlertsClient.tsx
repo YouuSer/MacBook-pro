@@ -17,13 +17,59 @@ import {
   type ProductLine,
 } from "@/lib/product-catalog";
 import { parseMaxPrice, type ProductFilterOptions } from "@/lib/product-filters";
+import { getFavoriteEventLabel } from "@/lib/favorites";
+import type { FavoriteConfig, FavoriteEvent } from "@/lib/types";
 import { WATCHLIST } from "@/lib/watchlist";
+import { FollowedConfigs } from "./FollowedConfigs";
 import { WatchlistAlert } from "./WatchlistAlert";
 
 interface AdminAlertsResponse {
   rules: AlertRule[];
   options: ProductFilterOptions;
   deliveries: AlertDelivery[];
+}
+
+interface AdminFavoritesResponse {
+  favorites: FavoriteConfig[];
+  events: FavoriteEvent[];
+}
+
+interface JournalEntry {
+  key: string;
+  createdAt: string;
+  source: string;
+  event: string;
+  product: string;
+  status: "success" | "error" | null;
+  detail: string;
+}
+
+function buildJournal(deliveries: AlertDelivery[], events: FavoriteEvent[]): JournalEntry[] {
+  return [
+    ...deliveries.map((delivery) => ({
+      key: `alert-${delivery.id}`,
+      createdAt: delivery.createdAt,
+      source: delivery.ruleName,
+      event: delivery.eventType === "new_match" ? "Nouveau match" : "Baisse de prix",
+      product: delivery.productTitle,
+      status: delivery.status,
+      detail: delivery.status === "success" ? "Envoyé" : delivery.errorMessage ?? "Erreur",
+    })),
+    ...events.map((event) => ({
+      key: `favorite-${event.id}`,
+      createdAt: event.createdAt,
+      source: "Favori",
+      event: getFavoriteEventLabel(event.eventType),
+      product: event.productTitle,
+      status: event.deliveryStatus,
+      detail:
+        event.deliveryStatus === "success"
+          ? "Envoyé"
+          : event.deliveryStatus === "error"
+            ? event.deliveryError ?? "Erreur"
+            : "Non envoyé",
+    })),
+  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 function formatChipLabel(value: string) {
@@ -450,6 +496,9 @@ export function AdminAlertsClient() {
     screenSizes: [],
   });
   const [deliveries, setDeliveries] = useState<AlertDelivery[]>([]);
+  const [favorites, setFavorites] = useState<FavoriteConfig[]>([]);
+  const [favoriteEvents, setFavoriteEvents] = useState<FavoriteEvent[]>([]);
+  const [removingFavoriteId, setRemovingFavoriteId] = useState<number | null>(null);
   const [draft, setDraft] = useState<AlertRuleValues>(getDefaultAlertRuleValues());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -463,9 +512,10 @@ export function AdminAlertsClient() {
     setError(null);
 
     try {
-      const response = await fetch("/api/admin/alerts", {
-        cache: "no-store",
-      });
+      const [response, favoritesResponse] = await Promise.all([
+        fetch("/api/admin/alerts", { cache: "no-store" }),
+        fetch("/api/admin/favorites", { cache: "no-store" }),
+      ]);
       const payload = (await response.json()) as
         | AdminAlertsResponse
         | { error?: string; code?: string };
@@ -478,6 +528,18 @@ export function AdminAlertsClient() {
       setRules(payload.rules);
       setOptions(payload.options);
       setDeliveries(payload.deliveries);
+
+      const favoritesPayload = (await favoritesResponse.json()) as
+        | AdminFavoritesResponse
+        | { error?: string };
+
+      if (!favoritesResponse.ok || !("favorites" in favoritesPayload)) {
+        const message = "error" in favoritesPayload ? favoritesPayload.error : undefined;
+        throw new Error(message ?? "Chargement des favoris impossible.");
+      }
+
+      setFavorites(favoritesPayload.favorites);
+      setFavoriteEvents(favoritesPayload.events);
     } catch (loadError) {
       const message =
         loadError instanceof Error ? loadError.message : "Chargement impossible.";
@@ -603,6 +665,28 @@ export function AdminAlertsClient() {
     }
   }
 
+  async function removeFavorite(favoriteId: number) {
+    setRemovingFavoriteId(favoriteId);
+    setError(null);
+
+    try {
+      const response = await fetch(`/api/admin/favorites/${favoriteId}`, { method: "DELETE" });
+      const payload = (await response.json()) as { error?: string };
+
+      if (!response.ok) {
+        throw new Error(payload.error ?? "Suppression impossible.");
+      }
+
+      await loadData();
+    } catch (removeError) {
+      setError(removeError instanceof Error ? removeError.message : "Suppression impossible.");
+    } finally {
+      setRemovingFavoriteId(null);
+    }
+  }
+
+  const journal = buildJournal(deliveries, favoriteEvents);
+
   async function logout() {
     await fetch("/api/admin/session", { method: "DELETE" });
     startLogoutTransition(() => {
@@ -656,6 +740,15 @@ export function AdminAlertsClient() {
         />
       )}
 
+      {(!loading || favorites.length > 0) && (
+        <FollowedConfigs
+          favorites={favorites}
+          hasActiveAlert={rules.some((rule) => rule.enabled)}
+          removingId={removingFavoriteId}
+          onRemove={(favoriteId) => void removeFavorite(favoriteId)}
+        />
+      )}
+
       <SectionCard
         title="Nouvelle règle"
         description="Les filtres laissés vides correspondent à tous les produits."
@@ -700,23 +793,23 @@ export function AdminAlertsClient() {
       </SectionCard>
 
       <SectionCard
-        title="Dernières livraisons"
-        description="Historique récent des notifications envoyées ou en erreur."
+        title="Journal"
+        description="Derniers événements des alertes et des favoris, avec leur envoi."
       >
-        {deliveries.length === 0 ? (
+        {journal.length === 0 ? (
           <p className="text-sm text-[var(--text-secondary)]">
-            Aucun envoi enregistré pour le moment.
+            Aucun événement enregistré pour le moment.
           </p>
         ) : (
-          <div className="overflow-hidden rounded-2xl border border-[var(--border)]">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto rounded-2xl border border-[var(--border)]">
+            <table className="w-full min-w-[640px] text-sm">
               <thead>
                 <tr className="bg-[var(--surface-secondary)]">
                   <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                     Date
                   </th>
                   <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-                    Règle
+                    Origine
                   </th>
                   <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                     Événement
@@ -730,38 +823,36 @@ export function AdminAlertsClient() {
                 </tr>
               </thead>
               <tbody>
-                {deliveries.map((delivery, index) => (
+                {journal.map((entry, index) => (
                   <tr
-                    key={delivery.id}
+                    key={entry.key}
                     className={index % 2 === 0 ? "" : "bg-[var(--surface-secondary)]/50"}
                   >
                     <td className="px-4 py-3 text-xs text-[var(--fg)]">
-                      {new Date(delivery.createdAt).toLocaleString("fr-FR", {
+                      {new Date(entry.createdAt).toLocaleString("fr-FR", {
                         timeZone: "Europe/Paris",
                       })}
                     </td>
                     <td className="px-4 py-3 text-xs text-[var(--fg)]">
-                      {delivery.ruleName}
+                      {entry.source}
                     </td>
                     <td className="px-4 py-3 text-xs text-[var(--fg)]">
-                      {delivery.eventType === "new_match"
-                        ? "Nouveau match"
-                        : "Baisse de prix"}
+                      {entry.event}
                     </td>
                     <td className="px-4 py-3 text-xs text-[var(--fg)]">
-                      {delivery.productTitle}
+                      {entry.product}
                     </td>
                     <td className="px-4 py-3 text-xs">
                       <span
                         className={
-                          delivery.status === "success"
+                          entry.status === "success"
                             ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-red-600 dark:text-red-400"
+                            : entry.status === "error"
+                              ? "text-red-600 dark:text-red-400"
+                              : "text-[var(--text-secondary)]"
                         }
                       >
-                        {delivery.status === "success"
-                          ? "Envoyé"
-                          : delivery.errorMessage ?? "Erreur"}
+                        {entry.detail}
                       </span>
                     </td>
                   </tr>

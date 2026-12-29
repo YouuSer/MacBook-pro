@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Refurb Monitor - Apple reconditionné",
   description:
-    "Surveillez les Mac, iPhone, AirPods, Apple TV et HomePod reconditionnés sur le store Apple France",
+    "Surveillez les Mac, iPhone, Apple TV et HomePod reconditionnés sur le store Apple France",
 };
 
 const themeScript = `

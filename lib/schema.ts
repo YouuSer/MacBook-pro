@@ -100,6 +100,7 @@ export const favoriteEvents = sqliteTable("favorite_events", {
   createdAt: text("created_at").notNull(),
 });
 
+// Plus utilisée : les favoris passent par alert_rules. Gardée pour ne pas imposer de migration.
 export const favoriteNotificationSettings = sqliteTable(
   "favorite_notification_settings",
   {

@@ -4,7 +4,6 @@ export type PriceTrend = "up" | "down";
 export type FavoriteState = "available" | "unavailable";
 export type FavoriteEventType = "reappearance" | "expiration" | "price_drop";
 export type FavoriteDeliveryStatus = "success" | "error";
-export type FavoriteNotificationChannelType = "discord" | "slack";
 
 // Types pour les données brutes Apple Refurb
 
@@ -60,7 +59,6 @@ export interface AppleRefurbTile {
     dimensions: {
       dimensionCapacity?: string;
       refurbClearModel?: string;
-      heroAirPods?: string;
       dimensionRelYear?: string;
       dimensionColor?: string;
       tsMemorySize?: string;
@@ -139,16 +137,6 @@ export interface FavoriteEvent {
   deliveryStatus: FavoriteDeliveryStatus | null;
   deliveryError: string | null;
   deliveredAt: string | null;
-}
-
-export interface FavoriteNotificationSettings {
-  id: number;
-  enabled: boolean;
-  channelType: FavoriteNotificationChannelType;
-  webhookUrl: string;
-  triggers: FavoriteEventType[];
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface FavoriteAppearancePeriod {

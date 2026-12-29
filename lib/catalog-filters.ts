@@ -20,7 +20,6 @@ export type SortOption =
   | "price-desc"
   | "ram-desc"
   | "storage-desc"
-  | "appearances-desc"
   | "newest";
 
 export const SORT_OPTIONS: Array<{ value: SortOption; label: string }> = [
@@ -30,7 +29,6 @@ export const SORT_OPTIONS: Array<{ value: SortOption; label: string }> = [
   { value: "price-desc", label: "Prix décroissant" },
   { value: "ram-desc", label: "RAM" },
   { value: "storage-desc", label: "Stockage" },
-  { value: "appearances-desc", label: "Apparitions" },
   { value: "newest", label: "Plus récents" },
 ];
 
@@ -93,7 +91,7 @@ export function createDefaultFilterState(category: Category = "mac"): CatalogFil
     category,
     facets: createEmptyFacets(),
     favoritesOnly: false,
-    includeExpired: true,
+    includeExpired: false,
     sort: "best-deal",
     query: "",
     maxPrice: null,
@@ -301,7 +299,7 @@ export function serializeFilterState(state: CatalogFilterState): string {
   }
 
   if (state.favoritesOnly) params.set("fav", "1");
-  if (!state.includeExpired) params.set("expired", "0");
+  if (state.includeExpired) params.set("expired", "1");
   if (state.sort !== "best-deal") params.set("sort", state.sort);
   if (state.query.trim()) params.set("q", state.query);
   if (state.maxPrice !== null) params.set("max", String(state.maxPrice));
@@ -322,7 +320,7 @@ export function parseFilterState(search: string): CatalogFilterState {
   }
 
   state.favoritesOnly = params.get("fav") === "1";
-  state.includeExpired = params.get("expired") !== "0";
+  state.includeExpired = params.get("expired") === "1";
   state.query = params.get("q") ?? "";
   state.maxPrice = parseMaxPrice(params.get("max"));
 

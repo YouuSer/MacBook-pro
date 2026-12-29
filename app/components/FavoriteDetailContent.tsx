@@ -135,8 +135,7 @@ export function FavoriteDetailContent({
                       {getFavoriteStateLabel(data.favorite.currentState)}
                     </span>
                     <span className="rounded-full bg-[var(--surface)] px-2.5 py-1">
-                      {data.favorite.currentMatchCount} SKU actif
-                      {data.favorite.currentMatchCount > 1 ? "s" : ""}
+                      {data.favorite.currentMatchCount} coloris en stock
                     </span>
                   </div>
                   <div className="mt-3 text-sm text-[var(--text-secondary)]">
@@ -368,7 +367,7 @@ export function FavoriteDetailContent({
 
           {data.previousMatches.length > 0 && (
             <section>
-              <h4 className="mb-3 text-sm font-semibold">SKU précédents</h4>
+              <h4 className="mb-3 text-sm font-semibold">Coloris passés</h4>
               <div className="space-y-2">
                 {data.previousMatches.map((product) => (
                   <div

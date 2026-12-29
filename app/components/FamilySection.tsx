@@ -1,13 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { FamilyGroup } from "@/lib/catalog-view";
-import type { Product } from "@/lib/types";
+import type { FamilyGroup, OfferGroup } from "@/lib/catalog-view";
 
 interface FamilySectionProps {
   group: FamilyGroup;
   expandExpired: boolean;
-  renderCard: (product: Product, isExpired: boolean) => ReactNode;
+  renderCard: (group: OfferGroup, isExpired: boolean) => ReactNode;
 }
 
 export function FamilySection({ group, expandExpired, renderCard }: FamilySectionProps) {
@@ -20,7 +19,7 @@ export function FamilySection({ group, expandExpired, renderCard }: FamilySectio
           {group.label}
         </h2>
         <span className="text-sm text-[var(--text-secondary)]">
-          {group.available.length} disponible{group.available.length > 1 ? "s" : ""}
+          {group.available.length} configuration{group.available.length > 1 ? "s" : ""} en stock
           {group.expired.length > 0 &&
             ` · ${group.expired.length} expirée${group.expired.length > 1 ? "s" : ""}`}
         </span>
@@ -28,7 +27,7 @@ export function FamilySection({ group, expandExpired, renderCard }: FamilySectio
 
       {group.available.length > 0 && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
-          {group.available.map((product) => renderCard(product, false))}
+          {group.available.map((offerGroup) => renderCard(offerGroup, false))}
         </div>
       )}
 
@@ -42,10 +41,10 @@ export function FamilySection({ group, expandExpired, renderCard }: FamilySectio
             <span className="inline-block transition-transform group-open/expired:rotate-90" aria-hidden>
               ›
             </span>{" "}
-            Offres expirées ({group.expired.length})
+            Configurations expirées ({group.expired.length})
           </summary>
           <div className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
-            {group.expired.map((product) => renderCard(product, true))}
+            {group.expired.map((offerGroup) => renderCard(offerGroup, true))}
           </div>
         </details>
       )}
