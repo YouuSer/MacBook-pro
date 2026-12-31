@@ -471,8 +471,11 @@ async function scanCategories(categories: readonly Category[]) {
     ...failedCategories.map((f) => f.category),
   ]);
   if (unread.size > 0 && lastSuccessfulScrapedAt) {
+    // Un écran peut avoir été lu sur la page Mac alors que la page Accessoires ne l'a pas été.
+    const read = new Set(scraped.map((product) => product.partNumber));
     const stillAvailable = existing.filter(
       (row) =>
+        !read.has(row.partNumber) &&
         row.lastSeen === lastSuccessfulScrapedAt &&
         unread.has(resolveCategory(row.category, resolveProductLine(row.productLine, row.title) ?? ""))
     );

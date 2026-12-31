@@ -17,13 +17,14 @@ import {
   parseFilterState,
   serializeFilterState,
 } from "../lib/catalog-filters";
-import { buildCatalogStats, buildDealInsights, buildFamilyGroups, pickTop } from "../lib/catalog-view";
+import { buildCatalogStats, buildDealInsights, buildFamilyGroups, buildNewArrivals, pickTop } from "../lib/catalog-view";
 import { matchesFavoriteConfig } from "../lib/favorites";
 import {
   getCategoryForProductLine,
   getProductLineFromTitle,
   getProductLineLabel,
   parseChip,
+  resolveCategory,
 } from "../lib/product-catalog";
 import { hasValidCronSecret } from "../lib/scrape-auth";
 import { parseBootstrapTiles } from "../lib/scraper";
@@ -85,6 +86,75 @@ describe("bootstrap parsing", () => {
       storage: "128gb",
       chip: "",
     });
+  });
+});
+
+describe("iPad and accessories", () => {
+  const makeTile = (title: string, dimensions: Record<string, string>) =>
+    ({
+      title,
+      partNumber: title,
+      productDetailsUrl: "/x",
+      price: { currentPrice: { amount: "", raw_amount: "1219.00" } },
+      image: { sources: [] },
+      filters: { dimensions },
+    }) as unknown as AppleRefurbTile;
+  const parse = (category: "ipad" | "accessories" | "mac", title: string, dimensions: Record<string, string>) =>
+    parseBootstrapTiles(category, { tiles: [makeTile(title, dimensions)], dimensions: null })[0];
+
+  it("reads an iPad without a new price and takes its colour from the title", () => {
+    const ipad = parse(
+      "ipad",
+      "iPad Pro 11 pouces (M4) Wi-Fi + Cellular 256 Go reconditionné avec verre standard - Noir sidéral",
+      { refurbClearModel: "ipadpro_11", dimensionCapacity: "256gb", dimensionScreensize: "11inch" }
+    );
+
+    expect(ipad).toMatchObject({
+      category: "ipad", productLine: "ipadpro11", chip: "M4", color: "spaceblack",
+      currentPrice: 1219, originalPrice: 1219, savingsPercent: 0, savings: "",
+    });
+    expect(getProductLineLabel("ipadpro11")).toBe('iPad Pro 11"');
+    expect(getProductLineLabel("ipadmini6")).toBe("iPad mini");
+    expect(getProductLineLabel("ipad2017")).toBe("iPad");
+  });
+
+  it("files displays and unknown accessories under accessories, HomePods under their own tab", () => {
+    expect(parse("mac", "Studio Display reconditionné", { refurbClearModel: "display" }).category).toBe("accessories");
+    expect(parse("accessories", "HomePod reconditionné - Minuit", { refurbClearModel: "homepod" }).category).toBe("homepod");
+    expect(parse("ipad", "Magic Keyboard pour iPad", { refurbClearModel: "ipadaccessories" }).category).toBe("accessories");
+    // Une coque pour iPhone n'est pas un iPhone, et un accessoire ne doit pas déclencher une alerte Mac.
+    const cover = parse("accessories", "Coque pour iPhone 16 reconditionnée", {});
+    expect(cover.category).toBe("accessories");
+    expect(getCategoryForProductLine(cover.productLine)).toBe("accessories");
+  });
+
+  it("moves displays saved under Mac before accessories existed", () => {
+    expect(resolveCategory("mac", "display")).toBe("accessories");
+    expect(resolveCategory("mac", "macmini")).toBe("mac");
+  });
+
+  it("keeps Wi-Fi and Cellular iPads apart", () => {
+    const ipad = (network: string) =>
+      makeProduct({ category: "ipad", productLine: "ipadpro11", title: `iPad Pro 11 pouces (M4) ${network} 256 Go reconditionné` });
+    expect(getConfigKey(ipad("Wi-Fi"))).not.toBe(getConfigKey(ipad("Wi-Fi + Cellular")));
+  });
+
+  it("names iPads and displays readably", async () => {
+    const { getShortTitle, getSpecLine } = await import("../lib/product-display");
+    const blank = { chip: "", memory: "", storage: "", color: "", releaseYear: "" };
+    const ipad = makeProduct({
+      ...blank, category: "ipad", productLine: "ipadpro11", productLineLabel: 'iPad Pro 11"', chip: "M4", storage: "256gb",
+      releaseYear: "2024", title: "iPad Pro 11 pouces (M4) Wi-Fi + Cellular 256 Go reconditionné avec verre nano-texturé - Argent",
+    });
+    const display = (title: string) =>
+      makeProduct({ ...blank, category: "accessories", productLine: "display", productLineLabel: "Écrans", title });
+
+    expect(getShortTitle(ipad)).toBe('iPad Pro 11" M4');
+    expect(getSpecLine(ipad)).toBe("256 Go · Wi-Fi + Cellular · Verre nano-texturé · 2024");
+    const old = display("Studio Display Apple reconditionné, verre standard, kit de montage VESA");
+    expect([getShortTitle(old), getSpecLine(old)]).toEqual(["Studio Display", "Verre standard · Kit de montage VESA"]);
+    const xdr = display("Studio Display XDR reconditionné – Verre standard – Kit de montage VESA");
+    expect([getShortTitle(xdr), getSpecLine(xdr)]).toEqual(["Studio Display XDR", "Verre standard · Kit de montage VESA"]);
   });
 });
 
@@ -252,6 +322,21 @@ describe("catalog view", () => {
     expect(getConfigKey(tv("64 Go"))).not.toBe(getConfigKey(tv("128 Go")));
   });
 
+  it("lists new arrivals of every category, latest first", () => {
+    const at = (hour: string) => ({ isNew: true, appearanceFirstSeen: `2026-01-02T${hour}:00:00.000Z` });
+    const arrivals = buildNewArrivals([
+      makeProduct({ partNumber: "OLD-COLOUR", color: "silver" }),
+      makeProduct({ partNumber: "MORNING", color: "spaceblack", ...at("08") }),
+      makeProduct({ partNumber: "PHONE", category: "iphone", productLine: "iphone16", ...at("12") }),
+      makeProduct({ partNumber: "NOON", color: "midnight", ...at("11") }),
+    ]);
+
+    expect(arrivals.map(({ arrivedAt, offers }) => [arrivedAt.slice(11, 13), offers.map((offer) => offer.partNumber)])).toEqual([
+      ["12", ["PHONE"]],
+      ["11", ["NOON", "MORNING"]],
+    ]);
+  });
+
   it("summarises the active category", () => {
     expect(buildCatalogStats(available, "mac")).toEqual({
       available: 2,
@@ -379,7 +464,7 @@ describe("alert category filter", () => {
   });
 
   it("drops unknown categories and lists only categories present in DB", () => {
-    expect(normalizeProductFilters({ categories: ["mac", "ipad" as never] }).categories).toEqual(["mac"]);
+    expect(normalizeProductFilters({ categories: ["mac", "airpods" as never] }).categories).toEqual(["mac"]);
     const base = { chip: "", memory: "", storage: "", screenSize: "" };
     expect(
       getProductFilterOptions([

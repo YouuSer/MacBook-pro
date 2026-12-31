@@ -36,6 +36,12 @@ export function getColorLabel(color: string) {
   return COLOR_MAP[colorKey(color)]?.label ?? color;
 }
 
+// Clé du coloris écrit en fin de titre : « … - Noir sidéral » → « spaceblack ».
+export function getTitleColor(title: string) {
+  const label = title.match(/\s-\s([^-()]+?)(?:\s*\([^)]*\))?$/)?.[1].toLowerCase();
+  return Object.keys(COLOR_MAP).find((key) => COLOR_MAP[key].label.toLowerCase() === label) ?? "";
+}
+
 export function getColorHex(color: string) {
   return COLOR_MAP[colorKey(color)]?.hex ?? null;
 }
@@ -48,19 +54,41 @@ export function formatCapacity(value: string) {
     .replace(/(\d)\s*TB$/, "$1 To");
 }
 
+// « Studio Display reconditionné – Verre standard – Kit VESA » → nom, puis caractéristiques.
+function splitAccessoryTitle(title: string) {
+  return title
+    .replace(/\s+reconditionnée?s?(?![a-zà-ÿ])/i, "")
+    .replace(/^(Studio Display(?: XDR)?) Apple/, "$1")
+    .split(/,\s+|\s+[–-]\s+/)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1));
+}
+
 // Titre court façon Apple Store : « MacBook Pro 14" M4 Pro », « iPhone 16 Pro ».
 export function getShortTitle(product: Product) {
+  if (product.category === "accessories") {
+    return splitAccessoryTitle(product.title)[0];
+  }
+
   const screen = product.category === "mac" ? formatScreenSize(product.screenSize) : null;
   return [product.productLineLabel, screen, product.chip].filter(Boolean).join(" ");
 }
 
 // Ligne de specs : « CPU 12 · GPU 16 · 24 Go · 512 Go · Noir sidéral », coloris en option.
 export function getSpecLine(product: Product, showColor = true) {
+  if (product.category === "accessories") {
+    return splitAccessoryTitle(product.title).slice(1).join(" · ");
+  }
+
+  const isIpad = product.category === "ipad";
+
   return [
     product.cpuCores ? `CPU ${product.cpuCores}` : null,
     product.gpuCores ? `GPU ${product.gpuCores}` : null,
     product.memory ? formatCapacity(product.memory) : null,
     product.storage ? formatCapacity(product.storage) : null,
+    isIpad ? (/cellular/i.test(product.title) ? "Wi-Fi + Cellular" : "Wi-Fi") : null,
+    isIpad && /nano.?textur/i.test(product.title) ? "Verre nano-texturé" : null,
+    isIpad && product.releaseYear ? product.releaseYear : null,
     showColor && product.color ? getColorLabel(product.color) : null,
   ]
     .filter(Boolean)
@@ -104,6 +132,15 @@ export function describeNewPriceTrend(history: PriceHistoryEntry[] | undefined) 
 
   const change = last.price - previous.price;
   return `${change < 0 ? "Baisse" : "Hausse"} de ${formatPrice(Math.abs(change))} le ${formatShortDate(last.firstSeenAt)}`;
+}
+
+export function formatArrival(value: string) {
+  const time = new Date(value).toLocaleTimeString("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Paris",
+  });
+  return `Apparu le ${formatShortDate(value)} à ${time}`;
 }
 
 export type ProductStatus =

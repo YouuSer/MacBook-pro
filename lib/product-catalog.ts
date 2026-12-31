@@ -1,4 +1,4 @@
-export const CATEGORIES = ["mac", "iphone", "appletv", "homepod"] as const;
+export const CATEGORIES = ["mac", "ipad", "iphone", "appletv", "homepod", "accessories"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 // Clé de famille Apple (refurbClearModel), ex. "macbookair", "macmini", "iphone16pro".
@@ -15,9 +15,11 @@ export interface CategoryDefinition {
 
 export const CATEGORY_DEFINITIONS: CategoryDefinition[] = [
   { id: "mac", label: "Mac", path: "mac", filters: ["productLines", "chips", "memories", "storages", "screenSizes"] },
+  { id: "ipad", label: "iPad", path: "ipad", filters: ["productLines", "chips", "storages", "colors"] },
   { id: "iphone", label: "iPhone", path: "iphone", filters: ["productLines", "storages", "colors"] },
   { id: "appletv", label: "Apple TV", path: "appletv", filters: ["productLines", "storages"] },
   { id: "homepod", label: "HomePod", path: "homepod", filters: ["productLines", "colors"] },
+  { id: "accessories", label: "Accessoires", path: "accessories", filters: ["productLines"] },
 ];
 
 const LEGACY_PRODUCT_LINES: Record<string, ProductLine> = {
@@ -38,6 +40,7 @@ const FAMILY_LABELS: Record<string, string> = {
   appletv4k: "Apple TV 4K",
   homepod: "HomePod",
   homepodmini: "HomePod mini",
+  ipadaccessories: "Accessoires pour iPad",
 };
 
 // Ordre d'affichage des familles Mac, calqué sur Apple.
@@ -119,6 +122,8 @@ export function normalizeProductLine(
 export function getProductLineFromTitle(title: string): ProductLine | null {
   const normalized = normalizeAppleText(title).toLowerCase();
 
+  // Le modèle d'un iPad (taille, génération) se lit dans la clé d'Apple, pas dans son titre.
+  if (/\bipad\b/.test(normalized)) return null;
   if (/macbook neo/.test(normalized)) return "macbookneo";
   if (/macbook air/.test(normalized)) return "macbookair";
   if (/macbook pro/.test(normalized)) return "macbookpro";
@@ -145,7 +150,44 @@ export function resolveProductLine(
   return normalizeProductLine(value) ?? getProductLineFromTitle(title);
 }
 
+// Préfixe des accessoires sans famille connue : il évite de les confondre avec un Mac.
+const ACCESSORY_PREFIX = "accessory";
+
+function isAccessoryLine(productLine: ProductLine) {
+  return (
+    productLine === "display" ||
+    productLine === "ipadaccessories" ||
+    productLine.startsWith(ACCESSORY_PREFIX)
+  );
+}
+
+// Famille d'une offre selon la page Apple où elle a été lue.
+export function getProductLineForPage(
+  page: Category,
+  title: string,
+  modelKey: string | null | undefined
+): ProductLine | null {
+  const key = normalizeProductLine(modelKey);
+
+  if (page === "ipad") {
+    return !key || key.startsWith("ipad") ? key ?? "ipad" : `${ACCESSORY_PREFIX}${key}`;
+  }
+
+  const fromTitle = getProductLineFromTitle(title);
+
+  // Le titre d'un accessoire cite souvent l'appareil auquel il se destine : on ne s'y fie que
+  // pour les HomePod et les écrans, qu'Apple range aussi sur cette page.
+  if (page === "accessories") {
+    const line = key ?? fromTitle ?? "";
+    return isAccessoryLine(line) || line.startsWith("homepod") ? line : `${ACCESSORY_PREFIX}${key ?? ""}`;
+  }
+
+  return fromTitle ?? key;
+}
+
 export function getCategoryForProductLine(productLine: ProductLine): Category {
+  if (isAccessoryLine(productLine)) return "accessories";
+  if (productLine.startsWith("ipad")) return "ipad";
   if (productLine.startsWith("iphone")) return "iphone";
   if (productLine.startsWith("appletv")) return "appletv";
   if (productLine.startsWith("homepod")) return "homepod";
@@ -156,7 +198,8 @@ export function resolveCategory(
   value: string | null | undefined,
   productLine: ProductLine
 ): Category {
-  return (CATEGORIES as readonly string[]).includes(value ?? "")
+  // Les écrans enregistrés avant l'onglet Accessoires portent encore la catégorie Mac.
+  return !isAccessoryLine(productLine) && (CATEGORIES as readonly string[]).includes(value ?? "")
     ? (value as Category)
     : getCategoryForProductLine(productLine);
 }
@@ -178,6 +221,18 @@ export function getProductLineLabel(productLine: ProductLine, fallback?: string 
   if (iphone) {
     const tier = { promax: " Pro Max", pro: " Pro", plus: " Plus", mini: " mini" }[iphone[2] ?? ""] ?? "";
     return `iPhone ${iphone[1]}${tier}`;
+  }
+
+  // Seuls les iPad Air et Pro portent leur taille d'écran ; ailleurs, le nombre est une génération.
+  const ipad = productLine.match(/^ipad(air|pro|mini)?(\d*)$/);
+  if (ipad) {
+    const tier = { air: " Air", pro: " Pro", mini: " mini" }[ipad[1] ?? ""] ?? "";
+    const size = (ipad[1] === "air" || ipad[1] === "pro") && ipad[2] ? ` ${ipad[2]}"` : "";
+    return `iPad${tier}${size}`;
+  }
+
+  if (productLine.startsWith(ACCESSORY_PREFIX)) {
+    return "Autres accessoires";
   }
 
   return productLine;
