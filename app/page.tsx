@@ -1,14 +1,11 @@
 import Link from "next/link";
-import { asc, desc, eq } from "drizzle-orm";
 import { hasAdminSession, isAdminTokenConfigured } from "@/lib/admin-auth";
 import { toApiError } from "@/lib/api-error";
-import { getDb, inspectDbConfig } from "@/lib/db";
+import { loadCatalog } from "@/lib/catalog-data";
+import { inspectDbConfig } from "@/lib/db";
 import type { NewPrice } from "@/lib/new-prices";
 import { loadFreshNewPrices } from "@/lib/new-prices-store";
-import { buildFavoriteConfigsView, buildProducts } from "@/lib/product-view";
 import { isScanStale } from "@/lib/scan-health";
-import { favoriteConfigs, priceHistory, products, scrapeRuns } from "@/lib/schema";
-import type { FavoriteConfig, Product } from "@/lib/types";
 import { ProductGrid } from "./components/ProductGrid";
 import { ScrapeButton } from "./components/ScrapeButton";
 import { SiteHeader } from "./components/SiteHeader";
@@ -23,11 +20,8 @@ function formatParisDateTime(value: string) {
 }
 
 export default async function Home() {
-  let availableProducts: Product[] = [];
-  let unavailableProducts: Product[] = [];
-  let favoriteItems: FavoriteConfig[] = [];
+  let catalog: Awaited<ReturnType<typeof loadCatalog>> | null = null;
   let newPrices: NewPrice[] = [];
-  let lastScrapedAt: string | null = null;
   let loadError: ReturnType<typeof toApiError> | null = null;
   const lastDeployedAt = process.env.NEXT_PUBLIC_DEPLOYED_AT ?? null;
   const canManageFavorites = isAdminTokenConfigured()
@@ -43,56 +37,13 @@ export default async function Home() {
         : "configuration invalide";
 
   try {
-    const db = getDb();
-    const [rows, historyRows, successfulRuns, favoriteRows, freshNewPrices] = await Promise.all([
-      db.select().from(products).orderBy(desc(products.lastSeen)),
-      db
-        .select({
-          partNumber: priceHistory.partNumber,
-          price: priceHistory.price,
-          firstSeenAt: priceHistory.firstSeenAt,
-          lastSeenAt: priceHistory.lastSeenAt,
-        })
-        .from(priceHistory)
-        .orderBy(asc(priceHistory.firstSeenAt)),
-      db
-        .select({ scrapedAt: scrapeRuns.scrapedAt })
-        .from(scrapeRuns)
-        .where(eq(scrapeRuns.status, "success"))
-        .orderBy(desc(scrapeRuns.scrapedAt))
-        .limit(60),
-      db.select().from(favoriteConfigs).orderBy(desc(favoriteConfigs.updatedAt)),
-      loadFreshNewPrices(),
-    ]);
-
-    newPrices = freshNewPrices;
-
-    lastScrapedAt = successfulRuns[0]?.scrapedAt ?? null;
-
-    const allProducts = buildProducts({
-      rows,
-      historyRows,
-      successfulRuns,
-      favoriteRows,
-    });
-
-    favoriteItems = buildFavoriteConfigsView({
-      favorites: favoriteRows,
-      productRows: rows,
-      currentScrapedAt: lastScrapedAt,
-    });
-
-    if (lastScrapedAt) {
-      availableProducts = allProducts.filter((product) => product.lastSeen === lastScrapedAt);
-      unavailableProducts = allProducts.filter((product) => product.lastSeen !== lastScrapedAt);
-    } else {
-      availableProducts = allProducts;
-    }
+    [catalog, newPrices] = await Promise.all([loadCatalog(), loadFreshNewPrices()]);
   } catch (error) {
     loadError = toApiError(error, "PRODUCTS_LOAD_FAILED");
     console.error("Failed to load home page data", error);
   }
 
+  const lastScrapedAt = catalog?.lastScrapedAt ?? null;
   const headerActions = (
     <div className="flex items-center gap-2">
       <Link
@@ -111,8 +62,6 @@ export default async function Home() {
       <ThemeToggle />
     </div>
   );
-  const showCatalog =
-    !loadError && (availableProducts.length > 0 || unavailableProducts.length > 0);
 
   const isStale = isScanStale(lastScrapedAt, new Date().getTime());
 
@@ -123,11 +72,11 @@ export default async function Home() {
           Suivi en panne : ces offres datent du {formatParisDateTime(lastScrapedAt)}. Vérifie sur le site d&apos;Apple.
         </p>
       )}
-      {showCatalog ? (
+      {catalog && (catalog.available.length > 0 || catalog.expired.length > 0) ? (
         <ProductGrid
-          products={availableProducts}
-          unavailableProducts={unavailableProducts}
-          favoriteItems={favoriteItems}
+          products={catalog.available}
+          dealInsights={catalog.dealInsights}
+          favoriteItems={catalog.favorites}
           newPrices={newPrices}
           canManageFavorites={canManageFavorites}
           headerActions={headerActions}
@@ -155,7 +104,7 @@ export default async function Home() {
                   )}
                 </div>
               </div>
-            ) : availableProducts.length === 0 && unavailableProducts.length === 0 ? (
+            ) : (
               <div className="text-center py-20">
                 <p className="text-base text-[var(--text-secondary)] mb-4">
                   Aucune offre reconditionnée pour le moment
@@ -167,7 +116,7 @@ export default async function Home() {
                   </code>
                 </p>
               </div>
-            ) : null}
+            )}
           </main>
         </>
       )}
