@@ -15,7 +15,6 @@ import {
 } from "@/lib/catalog-filters";
 import {
   buildCatalogStats,
-  buildDealInsights,
   buildFamilyGroups,
   buildNewArrivals,
   buildTopPicks,
@@ -23,7 +22,7 @@ import {
   pickTop,
   type OfferGroup,
 } from "@/lib/catalog-view";
-import { getConfigKey } from "@/lib/deal-score";
+import { getConfigKey, type DealInsights } from "@/lib/deal-score";
 import { getCategoryDefinition, type Category } from "@/lib/product-catalog";
 import { formatArrival, formatPrice, getColorLabel } from "@/lib/product-display";
 import type { NewPrice } from "@/lib/new-prices";
@@ -41,10 +40,11 @@ import { NewArrivals } from "./NewArrivals";
 import { ProductCard } from "./ProductCard";
 import { SiteHeader } from "./SiteHeader";
 import { useCatalogFilters } from "./useCatalogFilters";
+import { useExpiredProducts } from "./useExpiredProducts";
 
 interface ProductGridProps {
   products: Product[];
-  unavailableProducts?: Product[];
+  dealInsights: Map<string, DealInsights>;
   favoriteItems?: FavoriteConfig[];
   newPrices?: NewPrice[];
   canManageFavorites?: boolean;
@@ -59,13 +59,14 @@ function getProductFavoriteActionKey(product: Product) {
 
 export function ProductGrid({
   products,
-  unavailableProducts = [],
+  dealInsights,
   favoriteItems = [],
   newPrices = [],
   canManageFavorites = false,
   headerActions,
 }: ProductGridProps) {
   const router = useRouter();
+  const { expired: unavailableProducts, status: expiredStatus } = useExpiredProducts(products);
   const {
     filters,
     updateFilters,
@@ -104,11 +105,6 @@ export function ProductGrid({
     );
     return counts;
   }, [products]);
-  const dealInsights = useMemo(
-    () => buildDealInsights(products, allProducts),
-    [products, allProducts]
-  );
-
   const verdicts = useMemo(
     () =>
       new Map(
@@ -481,6 +477,14 @@ export function ProductGrid({
               tags={activeFilterTags}
               onOpenFilters={() => setFiltersOpen(true)}
             />
+
+            {filters.includeExpired && expiredStatus !== "ready" && (
+              <p role="status" className="mb-6 text-sm text-[var(--text-secondary)]">
+                {expiredStatus === "loading"
+                  ? "Chargement des offres expirées…"
+                  : "Impossible de charger les offres expirées. Recharge la page pour réessayer."}
+              </p>
+            )}
 
             {families.length === 0 ? (
               <div className="py-20 text-center">
