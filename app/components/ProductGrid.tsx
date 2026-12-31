@@ -17,6 +17,7 @@ import {
   buildCatalogStats,
   buildDealInsights,
   buildFamilyGroups,
+  buildNewArrivals,
   buildTopPicks,
   groupByConfig,
   pickTop,
@@ -24,7 +25,7 @@ import {
 } from "@/lib/catalog-view";
 import { getConfigKey } from "@/lib/deal-score";
 import { getCategoryDefinition, type Category } from "@/lib/product-catalog";
-import { formatPrice, getColorLabel } from "@/lib/product-display";
+import { formatArrival, formatPrice, getColorLabel } from "@/lib/product-display";
 import type { NewPrice } from "@/lib/new-prices";
 import type { FavoriteConfig, Product } from "@/lib/types";
 import { getVerdict, isDiscouraged } from "@/lib/verdict";
@@ -36,6 +37,7 @@ import { FamilySection } from "./FamilySection";
 import { FavoritesSection } from "./FavoritesSection";
 import { FilterSidebar } from "./FilterSidebar";
 import { HeroDeal, type HeroPick } from "./HeroDeal";
+import { NewArrivals } from "./NewArrivals";
 import { ProductCard } from "./ProductCard";
 import { SiteHeader } from "./SiteHeader";
 import { useCatalogFilters } from "./useCatalogFilters";
@@ -216,6 +218,8 @@ export function ProductGrid({
     [products, filters.category, dealInsights, isPromotable, verdicts],
   );
 
+  const newArrivals = useMemo(() => buildNewArrivals(products), [products]);
+
   const stats = useMemo(
     () => buildCatalogStats(products, filters.category),
     [products, filters.category],
@@ -343,11 +347,12 @@ export function ProductGrid({
     />
   );
 
-  const renderCard = ({ key, lead: product, offers }: OfferGroup, isExpired: boolean) => (
+  const renderCard = ({ key, lead: product, offers }: OfferGroup, isExpired: boolean, footnote?: string) => (
     <ProductCard
       key={key}
       offers={offers}
       isExpired={isExpired}
+      footnote={footnote}
       verdict={isExpired ? null : verdicts.get(product.partNumber)}
       isTop={!isExpired && topPartNumbers.has(product.partNumber)}
       onOpen={openProduct}
@@ -423,6 +428,13 @@ export function ProductGrid({
           </div>
         )}
 
+        {!hasActiveFilters && (
+          <NewArrivals
+            arrivals={newArrivals}
+            renderCard={(arrival) => renderCard(arrival, false, formatArrival(arrival.arrivedAt))}
+          />
+        )}
+
         <FavoritesSection
           favorites={favoriteItems}
           canManage={canManageFavorites}
@@ -454,7 +466,7 @@ export function ProductGrid({
         <div className="flex items-start gap-8">
           <aside
             aria-label="Filtres"
-            className="sticky top-20 hidden max-h-[calc(100vh-6rem)] w-60 shrink-0 overflow-y-auto pb-8 lg:block"
+            className="sticky top-32 hidden max-h-[calc(100vh-9rem)] w-60 shrink-0 overflow-y-auto pb-8 lg:block"
           >
             {sidebar}
           </aside>

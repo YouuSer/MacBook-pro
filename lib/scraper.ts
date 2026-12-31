@@ -2,11 +2,14 @@ import type { Category, ProductLine } from "./product-catalog";
 import {
   CATEGORIES,
   CATEGORY_DEFINITIONS,
-  getProductLineFromTitle,
+  getCategoryForProductLine,
+  getProductLineForPage,
   normalizeAppleText,
   normalizeProductLine,
   parseChip,
+  resolveCategory,
 } from "./product-catalog";
+import { getTitleColor } from "./product-display";
 import type { AppleRefurbBootstrap, AppleRefurbTile } from "./types";
 
 const REFURB_BASE_URL = "https://www.apple.com/fr/shop/refurbished";
@@ -93,8 +96,7 @@ export function parseBootstrapTiles(
     const normalizedTitle = normalizeAppleText(tile.title);
     const dims = tile.filters.dimensions;
     const modelKey = dims.refurbClearModel;
-    const productLine =
-      getProductLineFromTitle(normalizedTitle) ?? normalizeProductLine(modelKey);
+    const productLine = getProductLineForPage(category, normalizedTitle, modelKey);
 
     if (!productLine) {
       return [];
@@ -113,18 +115,22 @@ export function parseBootstrapTiles(
       currentPrice,
       originalPrice,
       savingsPercent: originalPrice > 0 ? ((originalPrice - currentPrice) / originalPrice) * 100 : 0,
-      savings: tile.price.savings,
-      category,
+      savings: tile.price.savings ?? "",
+      category:
+        category === "accessories"
+          ? getCategoryForProductLine(productLine)
+          : resolveCategory(category, productLine),
       productLine,
       productLineLabel:
-        (modelKey && modelLabels[modelKey]?.text && productLine === normalizeProductLine(modelKey)
+        (modelKey && modelLabels[modelKey]?.text && productLine.replace(/^accessory/, "") === normalizeProductLine(modelKey)
           ? modelLabels[modelKey].text
           : "") || "",
       chip: parseChip(normalizedTitle) ?? "",
       screenSize: dims.dimensionScreensize ?? "",
       memory: dims.tsMemorySize ?? "",
       storage: dims.dimensionCapacity ?? "",
-      color: dims.dimensionColor ?? "",
+      // Apple n'indique plus le coloris des iPad et des HomePod que dans le titre.
+      color: dims.dimensionColor ?? getTitleColor(normalizedTitle),
       releaseYear: dims.dimensionRelYear ?? "",
       productUrl: `https://www.apple.com${tile.productDetailsUrl}`,
       imageUrl: getImageUrl(tile),
@@ -205,9 +211,14 @@ export async function scrapeAppleRefurb(
     throw new Error(failedCategories.map((f) => `${f.category}: ${f.error}`).join(" | "));
   }
 
+  // Apple répète les écrans et les HomePod sur la page Accessoires : une offre ne compte qu'une fois.
+  const found = results.flatMap((result) => result.products);
+  const products = Array.from(new Map(found.map((product) => [product.partNumber, product])).values());
+
   return {
-    products: results.flatMap((result) => result.products),
-    totalFound: results.reduce((sum, result) => sum + result.totalFound, 0),
+    products,
+    totalFound:
+      results.reduce((sum, result) => sum + result.totalFound, 0) - (found.length - products.length),
     failedCategories,
   };
 }

@@ -21,6 +21,7 @@ interface ProductCardProps {
   verdict?: Verdict | null;
   isTop?: boolean;
   isExpired?: boolean;
+  footnote?: string;
   onOpen?: (product: Product) => void;
   canManageFavorite?: boolean;
   favoriteBusy?: boolean;
@@ -40,6 +41,7 @@ export function ProductCard({
   verdict = null,
   isTop = false,
   isExpired = false,
+  footnote,
   onOpen,
   canManageFavorite = false,
   favoriteBusy = false,
@@ -132,7 +134,7 @@ export function ProductCard({
 
       <div className="mt-auto flex flex-col gap-2">
         <PriceSparkline prices={product.priceSeries} muted={isExpired} />
-        <p className="text-xs text-[var(--text-secondary)]">{getProductFootnote(product, isExpired, offers)}</p>
+        <p className="text-xs text-[var(--text-secondary)]">{footnote ?? getProductFootnote(product, isExpired, offers)}</p>
       </div>
     </article>
   );

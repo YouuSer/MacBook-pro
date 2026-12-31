@@ -17,6 +17,10 @@ export interface OfferGroup {
   offers: Product[];
 }
 
+export interface NewArrival extends OfferGroup {
+  arrivedAt: string;
+}
+
 export interface FamilyGroup {
   productLine: string;
   label: string;
@@ -106,6 +110,16 @@ function sortGroups(groups: OfferGroup[], sort: SortOption, dealInsights: Map<st
   return sortProducts(groups.map(({ lead }) => lead), sort, dealInsights).map(
     (lead) => byLead.get(lead.partNumber)!
   );
+}
+
+// Offres apparues ou revenues ces dernières 24 h, toutes catégories confondues, la dernière d'abord.
+export function buildNewArrivals(available: Product[]): NewArrival[] {
+  return groupByConfig(available.filter((product) => product.isNew))
+    .map((group) => ({
+      ...group,
+      arrivedAt: group.offers.map((offer) => offer.appearanceFirstSeen).sort().at(-1)!,
+    }))
+    .sort((a, b) => b.arrivedAt.localeCompare(a.arrivedAt));
 }
 
 // Meilleure affaire d'une liste, seulement si son score est assez bon pour être mis en avant.

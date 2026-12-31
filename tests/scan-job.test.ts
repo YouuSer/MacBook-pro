@@ -8,7 +8,7 @@ import { getDb, inspectDbConfig } from "../lib/db";
 import { deleteNewPrice, loadFreshNewPrices, loadNewPrices, saveNewPrice } from "../lib/new-prices-store";
 import { checkScanHealth } from "../lib/scan-health";
 import * as schema from "../lib/schema";
-import { alertDeliveries, alertRules, favoriteConfigs, favoriteEvents, newPriceHistory, products, scrapeRuns } from "../lib/schema";
+import { alertDeliveries, alertRules, favoriteConfigs, favoriteEvents, newPriceHistory, priceHistory, products, scrapeRuns } from "../lib/schema";
 import { runScheduledScan } from "../lib/scrape-job";
 import { buildWatchlistRule } from "../lib/watchlist";
 
@@ -44,7 +44,10 @@ const other = tile("OTHER", "MacBook Air 13 pouces reconditionné avec puce Appl
 });
 const phone = tile("PHONE", "iPhone 16 128 Go reconditionné", 699, { refurbClearModel: "iphone16", dimensionCapacity: "128gb" });
 
+const display = tile("DISPLAY", "Studio Display reconditionné", 1569, { refurbClearModel: "display" });
+
 let macTiles: unknown[] = [];
+let accessoryTiles: unknown[] = [];
 let appleDown = false;
 let requested: string[] = [];
 let messages: string[] = [];
@@ -75,7 +78,7 @@ beforeAll(async () => {
     const page = String(url).split("/").pop()!;
     requested.push(page);
     if (appleDown) return new Response("", { status: 503 });
-    const tiles = page === "mac" ? macTiles : page === "iphone" ? [phone] : [];
+    const tiles = page === "mac" ? macTiles : page === "iphone" ? [phone] : page === "accessories" ? accessoryTiles : [];
     return new Response(`<script>window.REFURB_GRID_BOOTSTRAP = ${JSON.stringify({ tiles })};</script>`);
   });
 
@@ -214,5 +217,21 @@ describe("suivi de bout en bout", () => {
     expect((await loadFreshNewPrices())[0].history?.map((entry) => entry.price)).toEqual([2739, 2599]);
     await deleteNewPrice((await loadNewPrices())[0].id);
     expect((await getDb().select().from(newPriceHistory)).map((row) => row.price)).toEqual([2739]);
+  });
+
+  it("enregistre une seule fois un écran présent dans Mac et Accessoires", async () => {
+    const history = async () =>
+      (await getDb().select().from(priceHistory))
+        .filter((row) => row.partNumber === "DISPLAY")
+        .map((row) => [row.price, row.firstSeenAt.slice(11, 16), row.lastSeenAt.slice(11, 16)]);
+    macTiles = [other, display];
+    accessoryTiles = [display];
+    await at("15:30");
+    expect(await history()).toEqual([[1569, "15:30", "15:30"]]);
+
+    // Entre deux scans complets, la page Mac suffit : l'ancien prix ne doit pas être prolongé.
+    macTiles = [other, { ...display, price: { ...display.price, currentPrice: { raw_amount: "1499" } } }];
+    await at("15:40");
+    expect(await history()).toEqual([[1569, "15:30", "15:30"], [1499, "15:40", "15:40"]]);
   });
 });

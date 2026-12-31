@@ -1,5 +1,6 @@
 import type { AlertChannelType } from "./alerts";
 import {
+  getCategoryForProductLine,
   normalizeAppleText,
   normalizeProductLine,
   normalizeScreenSize,
@@ -92,10 +93,16 @@ function normalizeFavoriteText(value: string) {
 }
 
 // Ce qu'Apple n'écrit que dans le titre et qui change pourtant le prix : modèle et support des
-// écrans, carte Ethernet des Mac de bureau, capacité des Apple TV.
+// écrans et accessoires, réseau des iPad, carte Ethernet des Mac de bureau, capacité des Apple TV.
 function getTitleVariant(productLine: string, title: string, storage: string) {
-  if (productLine === "display") {
+  const category = getCategoryForProductLine(productLine);
+
+  if (category === "accessories") {
     return title.toLowerCase();
+  }
+
+  if (category === "ipad") {
+    return /cellular/i.test(title) ? "CELLULAR" : "WIFI";
   }
 
   const ethernet = title.match(/(10 )?gigabit ethernet/i);
